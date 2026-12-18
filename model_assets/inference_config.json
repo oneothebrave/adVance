@@ -1,0 +1,18 @@
+{
+  "base_model": "BAAI/bge-small-zh-v1.5",
+  "onnx_file": "sponsor_tagger_int8.onnx",
+  "max_length": 512,
+  "sep_token_id": 102,
+  "cls_token_id": 101,
+  "pad_token_id": 0,
+  "thresholds": {
+    "best_f1": 0.65,
+    "recommended_trigger": 0.85,
+    "recommended_expand": 0.55
+  },
+  "metrics": {
+    "best_epoch": 3,
+    "val_window_pr_auc_fp32": 0.9541,
+    "val_window_pr_auc_int8": 0.955
+  }
+}
