@@ -10,6 +10,7 @@ import {
   applyCircuitBreaker,
   buildSlidingWindows,
   cleanLineText,
+  fuseAdAware,
   fuseCenterWeighted,
   parseSubtitleBody,
   postprocessSegments,
@@ -62,7 +63,8 @@ test("Bugs #1, #2, #3, #8: manifest compliance, PNG icons, permissions & clean C
   );
 
   // Bug #3: clean dist packaging excludes node_modules, markdown docs, tests, scripts
-  const zipPath = path.join(ROOT, "dist", `${manifest.name}-v${manifest.version}.zip`);
+  const archiveBaseName = (manifest.short_name || manifest.name).replace(/[^A-Za-z0-9._-]+/g, "-");
+  const zipPath = path.join(ROOT, "dist", `${archiveBaseName}-v${manifest.version}.zip`);
   assert.ok(fs.existsSync(zipPath), "Release zip should be built by pack:ext");
   const zipList = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" })
     .trim()
@@ -405,6 +407,7 @@ test("Bugs #12, #13, #17: Offscreen cancellation, explicit Tensor.dispose(), Inf
       maxAdDurationRatio: 0.35,
     },
     buildSlidingWindows,
+    fuseAdAware,
     fuseCenterWeighted,
     parseSubtitleBody,
     postprocessSegments,
@@ -1318,6 +1321,7 @@ test("REPORT L-01, M-01 & M-03: Offscreen short-subtitle cold-start bypass, idle
       maxAdDurationRatio: 0.35,
     },
     buildSlidingWindows,
+    fuseAdAware,
     fuseCenterWeighted,
     parseSubtitleBody,
     postprocessSegments,
@@ -1696,4 +1700,61 @@ test("REPORT M-01, M-04, L-01 & L-04: manifest /festival/* route, WBI query-stri
     true,
     "M-01: sendToOffscreen retry loop must re-ensure Offscreen Document and succeed",
   );
+});
+
+// ---------------------------------------------------------------------------
+// 12. Ad-Aware Fusion (Sighted-Window Priority for Lead-In Preservation)
+// ---------------------------------------------------------------------------
+test("Ad-Aware fusion preserves sighted-window lead-in scores without inflating triggers", () => {
+  const lines = [
+    { line_idx: 0, from: 0, to: 4, content: "正常开头" },
+    { line_idx: 1, from: 4, to: 8, content: "丝滑转折引入" },
+    { line_idx: 2, from: 8, to: 12, content: "继续铺垫痛点" },
+    { line_idx: 3, from: 12, to: 16, content: "正式口播品牌" },
+    { line_idx: 4, from: 16, to: 20, content: "点击评论区领券" },
+  ];
+
+  // Window 0 is "blind" (max_prob=0.10 < 0.85) and puts high center weight on line 1 & 2.
+  // Window 1 is "sighted" (sees the ad body: line 3=0.96, line 4=0.95) and recognizes line 1=0.52, line 2=0.68.
+  const windowPredictions = [
+    [
+      { seqIdx: 0, prob: 0.01 },
+      { seqIdx: 1, prob: 0.05 },
+      { seqIdx: 2, prob: 0.10 },
+    ],
+    [
+      { seqIdx: 1, prob: 0.52 },
+      { seqIdx: 2, prob: 0.68 },
+      { seqIdx: 3, prob: 0.96 },
+      { seqIdx: 4, prob: 0.95 },
+    ],
+  ];
+
+  const { triggerProbs, expandProbs } = fuseAdAware(lines.length, windowPredictions, {
+    sightedTh: 0.85,
+  });
+
+  // Trigger probs stay equal to baseline center-weighted fusion (no extra trigger inflation)
+  const baseline = fuseCenterWeighted(lines.length, windowPredictions).probs;
+  for (let i = 0; i < lines.length; i++) {
+    assert.ok(Math.abs(triggerProbs[i] - baseline[i]) < 1e-12);
+  }
+
+  // Expand probs for lines 1 & 2 use only the sighted window (Window 1), avoiding dilution by Window 0
+  assert.ok(Math.abs(expandProbs[1] - 0.52) < 1e-12 && baseline[1] < 0.30, "Line 1 lead-in must not be diluted by blind window");
+  assert.ok(Math.abs(expandProbs[2] - 0.68) < 1e-12 && baseline[2] < 0.50, "Line 2 lead-in must not be diluted by blind window");
+
+  // Postprocess with expandProbs expands cleanly back to line 1 (4.0s)
+  const res = postprocessSegments(lines, triggerProbs, {
+    triggerTh: 0.85,
+    expandTh: 0.45,
+    expandProbs,
+    minDurationSec: 8.0,
+    minLines: 3,
+    videoDuration: 300,
+  });
+  assert.equal(res.segments.length, 1);
+  assert.equal(res.segments[0].start, 4);
+  assert.equal(res.segments[0].end, 20);
+  assert.deepEqual(res.segments[0].line_range, [1, 4]);
 });

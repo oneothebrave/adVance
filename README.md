@@ -1,4 +1,4 @@
-# adVance
+# adVance AI - Sponsor Skip for Bilibili
 
 基于本地 ONNX INT8 语义模型的 B 站（bilibili.com）口播赞助（恰饭）片段自动识别与跳过 Chrome 扩展（Manifest V3）。
 
@@ -23,10 +23,10 @@
 
 | 路径 | 说明 |
 | :--- | :--- |
-| `manifest.json` | Chrome MV3 扩展清单（`v0.2.0`） |
+| `manifest.json` | Chrome MV3 扩展清单（`v0.2.1`） |
 | `background.js` | Service Worker：WBI 签名、视频与字幕拉取、LRU 缓存、按 Tab 请求取消及 Offscreen 生命周期管理 |
 | `offscreen.html` / `offscreen.js` | 离屏文档与 ONNX Runtime Web 推理引擎（含窗口让出取消与 10 分钟空闲释放） |
-| `tokenizer.js` / `subtitle_segment.js` | 零依赖 WordPiece 分词器、512/128 滑窗、中心加权融合、双阈值后处理与熔断逻辑 |
+| `tokenizer.js` / `subtitle_segment.js` | 零依赖 WordPiece 分词器、512/256 滑窗、ad-aware 融合、双阈值后处理与熔断逻辑 |
 | `content.js` | B 站 SPA 路由跟踪、进度条黄标渲染、自动跳过、撤销浮层与播放器状态机 |
 | `model_assets/` | INT8 ONNX 模型、WordPiece 词表及推理阈值配置 |
 | `vendor/` | 本地打包的 `onnxruntime-web` WASM 运行时与 `md5-lite.min.js` |
@@ -44,7 +44,7 @@ npm install
 # 运行全部自动化验证测试
 npm test
 
-# 按白名单构建 dist/unpacked/ 与 Chrome Web Store 发布包 dist/adVance-v0.2.0.zip
+# 按白名单构建 dist/unpacked/ 与 Chrome Web Store 发布包 dist/adVance-v0.2.1.zip
 npm run pack:ext
 ```
 

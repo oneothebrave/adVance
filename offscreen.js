@@ -6,7 +6,7 @@ import { BertWordPieceTokenizer } from "./tokenizer.js";
 import {
   DEFAULT_INFERENCE_OPTIONS,
   buildSlidingWindows,
-  fuseCenterWeighted,
+  fuseAdAware,
   parseSubtitleBody,
   postprocessSegments,
   safeSigmoid,
@@ -170,7 +170,9 @@ async function runSubtitleInference(body, overrides = {}, requestId = null) {
     overrides.maxLength ?? config.max_length ?? DEFAULT_INFERENCE_OPTIONS.maxLength,
   );
   const overlapTokens = Number(
-    overrides.overlapTokens ?? DEFAULT_INFERENCE_OPTIONS.overlapTokens,
+    overrides.overlapTokens ??
+      config.overlap_tokens ??
+      DEFAULT_INFERENCE_OPTIONS.overlapTokens,
   );
   const clsTokenId = Number(config.cls_token_id ?? DEFAULT_INFERENCE_OPTIONS.clsTokenId);
   const sepTokenId = Number(config.sep_token_id ?? DEFAULT_INFERENCE_OPTIONS.sepTokenId);
@@ -302,10 +304,13 @@ async function runSubtitleInference(body, overrides = {}, requestId = null) {
     if (lines[i].to > maxSubtitleEnd) maxSubtitleEnd = lines[i].to;
   }
 
-  const { probs } = fuseCenterWeighted(lines.length, windowPredictions);
-  const { segments, circuitBroken, circuitBreakReason } = postprocessSegments(lines, probs, {
+  const { triggerProbs, expandProbs } = fuseAdAware(lines.length, windowPredictions, {
+    sightedTh: triggerTh,
+  });
+  const { segments, circuitBroken, circuitBreakReason } = postprocessSegments(lines, triggerProbs, {
     triggerTh,
     expandTh,
+    expandProbs,
     maxGapSec,
     minDurationSec,
     minLines,

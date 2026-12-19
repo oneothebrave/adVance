@@ -1,18 +1,22 @@
 {
+  "version": "v2_reweighted",
   "base_model": "BAAI/bge-small-zh-v1.5",
+  "training_data": "train_v2_reweighted.jsonl",
   "onnx_file": "sponsor_tagger_int8.onnx",
   "max_length": 512,
+  "overlap_tokens": 256,
+  "fusion_mode": "ad_aware",
   "sep_token_id": 102,
   "cls_token_id": 101,
   "pad_token_id": 0,
   "thresholds": {
-    "best_f1": 0.65,
+    "best_f1": 0.7,
     "recommended_trigger": 0.85,
-    "recommended_expand": 0.55
+    "recommended_expand": 0.45
   },
   "metrics": {
-    "best_epoch": 3,
-    "val_window_pr_auc_fp32": 0.9541,
-    "val_window_pr_auc_int8": 0.955
+    "best_epoch": 2,
+    "val_window_pr_auc_fp32": 0.9518,
+    "val_window_pr_auc_int8": 0.9534
   }
 }

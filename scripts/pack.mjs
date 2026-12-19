@@ -102,7 +102,8 @@ for (const rel of RUNTIME_FILES) {
   totalBytes += fs.statSync(dst).size;
 }
 
-const zipName = `${manifest.name}-v${manifest.version}.zip`;
+const archiveBaseName = (manifest.short_name || manifest.name).replace(/[^A-Za-z0-9._-]+/g, "-");
+const zipName = `${archiveBaseName}-v${manifest.version}.zip`;
 const zipPath = path.join(DIST_DIR, zipName);
 
 execFileSync("zip", ["-r", "-q", "-X", zipPath, "."], {

@@ -1,4 +1,4 @@
-# adVance — Chrome Web Store 上架物料与提审指南（v0.2.0 · 公开版）
+# adVance AI — Chrome Web Store 上架物料与提审指南（v0.2.1 · 公开版）
 
 > 本文档仅供开发者在 [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) 填写提审信息使用，**不会被打包进扩展安装包**（`scripts/pack.mjs` 仅打包白名单中的 17 个运行时文件）。
 
@@ -6,10 +6,10 @@
 
 ## 一、本地安装包核对（Package 标签页）
 
-1. **上传文件**：`dist/adVance-v0.2.0.zip`（17.81 MB，远低于 CWS 2 GB 上限）
+1. **上传文件**：`dist/adVance-v0.2.1.zip`
 2. **预期解析元数据**：
-   - 扩展名称：`adVance`
-   - 版本：`0.2.0`
+   - 扩展名称：`adVance AI - Sponsor Skip for Bilibili`（`short_name`: `adVance`）
+   - 版本：`0.2.1`
    - Manifest：`3`
    - 权限：`offscreen`
    - 主机权限：`https://api.bilibili.com/*`、`https://*.hdslb.com/*`
@@ -20,7 +20,7 @@
 ## 二、商店详情页文案（Store Listing 标签页）
 
 ### 1. 基础信息
-- **扩展名称**：`adVance`
+- **扩展名称**：`adVance AI - Sponsor Skip for Bilibili`
 - **主分类（Category）**：`Productivity`（生产力工具）或 `Tools`（工具）
 - **默认语言（Language）**：`Chinese (Simplified)`（简体中文）
 
@@ -112,6 +112,6 @@ adVance 是一款专为 B 站（bilibili.com）设计的纯本地 AI 口播赞�
 3. **提审前最后自检**：
    - [ ] 已创建公开 GitHub 仓库 `https://github.com/oneothebrave/adVance` 并完成 `git push`，确认浏览器无痕模式下可直接打开 `https://github.com/oneothebrave/adVance/blob/main/docs/PRIVACY.md`；
    - [ ] 已在 `chrome://extensions/` 加载 `dist/unpacked` 完成 B 站登录态（`ai-zh`）与未登录态（`zh-CN`）真机跳过测试；
-   - [ ] 已上传 `dist/adVance-v0.2.0.zip`、`icons/icon128.png` 及 `docs/cws_assets/` 下 4 张 24-bit PNG；
+   - [ ] 已上传 `dist/adVance-v0.2.1.zip`、`icons/icon128.png` 及 `docs/cws_assets/` 下 4 张 24-bit PNG；
    - [ ] 已按上表填入 `Homepage URL`、`Support URL`、`Privacy policy URL *` 及权限/零远程代码理由，`Global promo video` 与 `Official URL` 留空，`Mature content` 保持关闭；
    - [ ] 点击右上角 **Submit for Review** 提交审核。

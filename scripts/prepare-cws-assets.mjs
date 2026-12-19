@@ -146,29 +146,13 @@ function decodePngToRgb24(pngBuffer) {
   return { width, height, rgb };
 }
 
-// Inline crisp SVG version of Concept C icon (no outer rounded cutout gap, fills cleanly on dark cards)
-const VECTOR_ICON_SVG = (sizePx) => `
-<svg width="${sizePx}" height="${sizePx}" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="bgGrad" x1="12" y1="10" x2="116" y2="118" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#252D46"/>
-      <stop offset="100%" stop-color="#141827"/>
-    </linearGradient>
-    <linearGradient id="goldGrad" x1="18" y1="54" x2="108" y2="34" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FA9E14"/>
-      <stop offset="65%" stop-color="#FFB91E"/>
-      <stop offset="100%" stop-color="#FFD046"/>
-    </linearGradient>
-  </defs>
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bgGrad)" stroke="rgba(255,255,255,0.12)" stroke-width="2"/>
-  <!-- Rice Dome -->
-  <path d="M33.5 67.5C35.5 52.8 48.3 45 63.5 45C78.7 45 91.5 52.8 93.5 67.5H33.5Z" fill="#FFFFFF"/>
-  <!-- Rice Bowl Body + Foot -->
-  <path d="M29.5 72.5H97.5C96.8 89.2 87.2 98.5 80.5 101.2V106C80.5 107.7 79.1 109 77.5 109H49.5C47.9 109 46.5 107.7 46.5 106V101.2C39.8 98.5 30.2 89.2 29.5 72.5Z" fill="#FFFFFF"/>
-  <!-- Vaulting Skip Arc + Play Triangle + Skip Bar -->
-  <path d="M20.5 70.5C29 44.5 51.5 30.8 82.5 32.5V24.5C82.5 22.8 84.4 21.8 85.8 22.8L99.5 33.1C100.7 34.0 100.7 35.8 99.5 36.7L85.8 47.0C84.4 48.0 82.5 47.0 82.5 45.3V37.8C56.2 36.3 35.6 48.4 23.2 71.8C22.4 73.2 20.1 72.1 20.5 70.5Z" fill="url(#goldGrad)"/>
-  <rect x="103" y="23.5" width="7" height="23" rx="2.2" fill="url(#goldGrad)"/>
-</svg>`;
+const masterIconPath = fs.existsSync(path.join(OUT_DIR, "icon_master_512.png"))
+  ? path.join(OUT_DIR, "icon_master_512.png")
+  : path.join(ROOT, "icons", "icon128.png");
+const ICON_DATA_URI = `data:image/png;base64,${fs.readFileSync(masterIconPath).toString("base64")}`;
+
+const VECTOR_ICON_SVG = (sizePx) =>
+  `<img src="${ICON_DATA_URI}" width="${sizePx}" height="${sizePx}" style="display:block;flex-shrink:0;" alt="adVance AI icon"/>`;
 
 const BASE_STYLES = `
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -221,7 +205,7 @@ function htmlSmallPromo440x280() {
     gap: 9px;
   }
   .title {
-    font-size: 40px;
+    font-size: 34px;
     font-weight: 800;
     letter-spacing: -0.6px;
     line-height: 1.05;
@@ -229,6 +213,11 @@ function htmlSmallPromo440x280() {
   }
   .title span {
     color: #FAAD14;
+  }
+  .title small {
+    font-size: 22px;
+    color: #FB7299;
+    margin-left: 4px;
   }
   .subtitle {
     font-size: 16px;
@@ -261,9 +250,9 @@ function htmlSmallPromo440x280() {
       <div class="grid-bg"></div>
       <div class="icon-wrap">${VECTOR_ICON_SVG(104)}</div>
       <div class="copy">
-        <div class="title">ad<span>V</span>ance</div>
-        <div class="subtitle">B 站口播恰饭自动跳过</div>
-        <div class="pill"><span class="dot"></span>100% 本地 ONNX AI 推理</div>
+        <div class="title">ad<span>V</span>ance<small>AI</small></div>
+        <div class="subtitle">Sponsor Skip for Bilibili</div>
+        <div class="pill"><span class="dot"></span>B 站口播恰饭 · 100% 本地跳过</div>
       </div>
     </div>
   </body></html>`;
@@ -475,8 +464,8 @@ function htmlMarquee1400x560() {
       <div class="left">
         <div class="brand-row">
           ${VECTOR_ICON_SVG(68)}
-          <div class="brand-name">ad<span>V</span>ance</div>
-          <div class="badge">Chrome MV3 · 零云端上传</div>
+          <div class="brand-name">ad<span>V</span>ance AI</div>
+          <div class="badge">Sponsor Skip for Bilibili</div>
         </div>
         <div class="headline">跨过这碗饭，<br/><em>丝滑跳过</em>口播赞助</div>
         <div class="desc">内置本地 ONNX INT8 语义模型，在浏览器内实时识别 B 站字幕中的恰饭段落，进度条黄标提示并自动跳过。</div>
@@ -796,7 +785,7 @@ function htmlScreenshot1_1280x800() {
         <div class="title-block">
           ${VECTOR_ICON_SVG(54)}
           <div>
-            <div class="h1"><em>adVance</em> · B 站口播恰饭自动跳过</div>
+            <div class="h1"><em>adVance AI</em> · Sponsor Skip for Bilibili</div>
             <div class="sub">自动标记进度条黄标区间，播放进入后丝滑跳过，支持 6 秒一键撤销</div>
           </div>
         </div>
@@ -811,7 +800,7 @@ function htmlScreenshot1_1280x800() {
         <div class="browser-bar">
           <div class="dots"><span class="dot-r"></span><span class="dot-y"></span><span class="dot-g"></span></div>
           <div class="url-bar">https://www.bilibili.com/video/BV1xx411c7mD?p=1</div>
-          <div class="ext-icon">${VECTOR_ICON_SVG(20)} adVance 已就绪</div>
+          <div class="ext-icon">${VECTOR_ICON_SVG(20)} adVance AI 已就绪</div>
         </div>
         <div class="player-area">
           <div class="video-top-tag">
@@ -1038,14 +1027,14 @@ function htmlScreenshot2_1280x800() {
         <div class="card">
           <div class="card-step">2</div>
           <div class="card-title">本地 ONNX INT8 语义推理</div>
-          <div class="card-desc">内置 bge-small-zh 量化模型与 WordPiece 分词器，512/128 滑窗中心加权融合，毫秒级本地完成。</div>
+          <div class="card-desc">内置 bge-small-zh 量化模型与 WordPiece 分词器，512/256 滑窗 ad-aware 融合，毫秒级本地完成。</div>
           <div class="card-code">Offscreen WASM SIMD · numThreads = 1</div>
         </div>
         <div class="card">
           <div class="card-step">3</div>
           <div class="card-title">双阈值合并与防误杀熔断</div>
-          <div class="card-desc">0.85 触发 + 0.55 邻域扩展；若检出超过 3 段或总时长占比 &gt; 35%，自动熔断放弃跳过。</div>
-          <div class="card-code">trigger=0.85 · expand=0.55 · fuse=35%</div>
+          <div class="card-desc">0.85 触发 + 0.45 邻域扩展；若检出超过 3 段或总时长占比 &gt; 35%，自动熔断放弃跳过。</div>
+          <div class="card-code">trigger=0.85 · expand=0.45 · fuse=35%</div>
         </div>
       </div>
 

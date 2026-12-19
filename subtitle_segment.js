@@ -169,6 +169,47 @@ export function fuseCenterWeighted(numLines, windowPredictions) {
 }
 
 /**
+ * Ad-aware sighted-window fusion:
+ * - `triggerProbs`: baseline center-weighted fusion (preserves zero extra false triggers).
+ * - `expandProbs`: for lines covered by at least one 'sighted' window (`max_prob >= sightedTh`),
+ *   fuse across sighted windows only so blind pre/post windows do not dilute lead-in/tail scores;
+ *   otherwise fall back to `triggerProbs`.
+ */
+export function fuseAdAware(numLines, windowPredictions, { sightedTh = 0.85 } = {}) {
+  const { probs: triggerProbs, counts } = fuseCenterWeighted(numLines, windowPredictions);
+
+  const sProbSum = new Float64Array(numLines);
+  const sWeightSum = new Float64Array(numLines);
+
+  for (const winPreds of windowPredictions) {
+    const nWin = winPreds.length;
+    if (nWin === 0) continue;
+    let winMax = -Infinity;
+    for (let k = 0; k < nWin; k++) {
+      const p = Number.isFinite(winPreds[k].prob) ? winPreds[k].prob : 0;
+      if (p > winMax) winMax = p;
+    }
+    if (winMax < sightedTh) continue;
+
+    const half = (nWin - 1) / 2.0;
+    for (let k = 0; k < nWin; k++) {
+      const w = nWin === 1 ? 1.0 : 1.0 - 0.5 * (Math.abs(k - half) / half);
+      const { seqIdx, prob } = winPreds[k];
+      const safeProb = Number.isFinite(prob) ? prob : 0;
+      sProbSum[seqIdx] += safeProb * w;
+      sWeightSum[seqIdx] += w;
+    }
+  }
+
+  const expandProbs = new Float64Array(numLines);
+  for (let i = 0; i < numLines; i++) {
+    expandProbs[i] = sWeightSum[i] > 0 ? sProbSum[i] / sWeightSum[i] : triggerProbs[i];
+  }
+
+  return { triggerProbs, expandProbs, counts };
+}
+
+/**
  * v1 Anti-false-positive circuit breaker:
  * Clears all skip segments if segment count > maxSegments (3)
  * or cumulative ad duration ratio > maxAdDurationRatio (35%),
@@ -250,6 +291,7 @@ export function postprocessSegments(
   {
     triggerTh = DEFAULT_INFERENCE_OPTIONS.triggerTh,
     expandTh = DEFAULT_INFERENCE_OPTIONS.expandTh,
+    expandProbs = null,
     maxGapSec = DEFAULT_INFERENCE_OPTIONS.maxGapSec,
     minDurationSec = DEFAULT_INFERENCE_OPTIONS.minDurationSec,
     minLines = DEFAULT_INFERENCE_OPTIONS.minLines,
@@ -268,18 +310,20 @@ export function postprocessSegments(
     };
   }
 
+  const effExpandProbs = expandProbs || probs;
+
   // 1. Trigger core lines (>= triggerTh) and expand left/right (>= expandTh)
   const active = new Array(n).fill(false);
   for (let i = 0; i < n; i++) {
     if (probs[i] >= triggerTh) {
       active[i] = true;
       let left = i - 1;
-      while (left >= 0 && probs[left] >= expandTh) {
+      while (left >= 0 && effExpandProbs[left] >= expandTh) {
         active[left] = true;
         left -= 1;
       }
       let right = i + 1;
-      while (right < n && probs[right] >= expandTh) {
+      while (right < n && effExpandProbs[right] >= expandTh) {
         active[right] = true;
         right += 1;
       }
@@ -344,7 +388,7 @@ export function postprocessSegments(
     let maxProb = -Infinity;
     for (let k = sIdx; k <= eIdx; k++) {
       inSegment[k] = true;
-      const p = probs[k];
+      const p = effExpandProbs[k];
       sumProb += p;
       if (p > maxProb) maxProb = p;
     }

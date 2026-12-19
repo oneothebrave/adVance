@@ -202,19 +202,19 @@ function getOpticalConfig(size) {
   };
 }
 
-function insideRiceBowl(px, py, cfg) {
+function hitRiceBowlPart(px, py, cfg) {
   const dx = px - cfg.bowlCx;
 
-  // 1. Rice dome (upper semi-ellipse above riceBaseY)
+  // 1. Rice dome (upper semi-ellipse above riceBaseY) -> pure white
   if (py <= cfg.riceBaseY && py >= cfg.riceBaseY - cfg.riceHeight - 0.01) {
     const ex = dx / cfg.riceHalfW;
     const ey = (cfg.riceBaseY - py) / cfg.riceHeight;
     if (ex * ex + ey * ey <= 1.0) {
-      return true;
+      return "rice";
     }
   }
 
-  // 2. Bowl body (semi-elliptical cup starting cleanly at rimTop with soft rounded rim corners)
+  // 2. Bowl body (semi-elliptical cup starting cleanly at rimTop with soft rounded rim corners) -> Bilibili Sakura Pink
   if (py >= cfg.rimTop && py <= cfg.footBottomY + 0.01) {
     const bowlRx = cfg.bowlHalfW;
     const bowlRy = cfg.bowlBottomY - cfg.rimTop;
@@ -240,11 +240,11 @@ function insideRiceBowl(px, py, cfg) {
     const dFoot = sdRoundedBox(px, py, cfg.bowlCx, footCy, cfg.footHalfW, footHy, 0.014);
 
     if (smin(dBowl, dFoot, 0.022) <= 0) {
-      return true;
+      return "bowl";
     }
   }
 
-  return false;
+  return null;
 }
 
 function renderIcon(size) {
@@ -289,30 +289,43 @@ function renderIcon(size) {
             continue;
           }
 
-          // Deep navy-charcoal background (#171C2D) with subtle top-left radial sheen
-          const sheenDist = Math.hypot((nx - 0.16) * 1.05, (ny - 0.14) * 1.05);
-          const sheen = Math.max(0, 1 - sheenDist * 1.15);
-          const sheenCurve = sheen * sheen * 0.75;
-          let r = Math.round(21 + 21 * sheenCurve);
-          let g = Math.round(26 + 24 * sheenCurve);
-          let b = Math.round(42 + 30 * sheenCurve);
+          // Bilibili Sakura Pink background (#FF80A7 -> #FB7299 -> #E85683)
+          const sheenDist = Math.hypot((nx - 0.18) * 1.05, (ny - 0.14) * 1.05);
+          const sheen = Math.max(0, 1 - sheenDist * 1.05);
+          const sheenCurve = sheen * sheen * 0.85;
+          const diag = 0.45 * nx + 0.55 * ny;
+          const smallDepth = size <= 24 ? 10 : 0;
+          let r = Math.min(255, Math.round(254 - 18 * diag + 10 * sheenCurve));
+          let g = Math.max(0, Math.round(124 - smallDepth - 30 * diag + 26 * sheenCurve));
+          let b = Math.max(0, Math.round(162 - smallDepth - 24 * diag + 22 * sheenCurve));
 
           // Subtle top-left inner rim light on larger icons
-          if (size >= 48 && dBg > -0.012) {
-            const rimFactor = Math.max(0, 1 - (nx + ny) * 0.85) * 0.35;
-            r = Math.min(255, Math.round(r + 36 * rimFactor));
-            g = Math.min(255, Math.round(g + 42 * rimFactor));
-            b = Math.min(255, Math.round(b + 58 * rimFactor));
+          if (size >= 48 && dBg > -0.014) {
+            const rimFactor = Math.max(0, 1 - (nx + ny) * 0.85) * 0.45;
+            r = Math.min(255, Math.round(r + 40 * rimFactor));
+            g = Math.min(255, Math.round(g + 95 * rimFactor));
+            b = Math.min(255, Math.round(b + 80 * rimFactor));
           }
 
-          // Layer 1: Pure crisp white geometric rice bowl
-          if (insideRiceBowl(nx, ny, cfg)) {
+          // Layer 1: Pure crisp white rice dome + Bilibili Blue (#00AEEC) ceramic bowl body
+          const bowlPart = hitRiceBowlPart(nx, ny, cfg);
+          if (bowlPart === "rice") {
             r = 255;
             g = 255;
             b = 255;
+          } else if (bowlPart === "bowl") {
+            const tBowl = Math.max(
+              0,
+              Math.min(1, (ny - cfg.rimTop) / Math.max(0.01, cfg.footBottomY - cfg.rimTop)),
+            );
+            const smallBlueDepth = size <= 24 ? 14 : 0;
+            // Vivid Bilibili Blue (#1BC0FA rim -> #00AEEC mid -> #0092D6 foot)
+            r = Math.max(0, Math.round(26 * (1 - tBowl)));
+            g = Math.max(0, Math.round(192 - smallBlueDepth - 44 * tBowl));
+            b = Math.max(0, Math.round(250 - smallBlueDepth - 34 * tBowl));
           }
 
-          // Layer 2: Amber-gold sweeping vault arc + video skip glyph (▶|)
+          // Layer 2: Bilibili Sakura Pink sweeping vault arc + video skip glyph (▶|)
           let inSkipGlyph = false;
           if (nx >= 0.12 && nx <= 0.79 && ny >= 0.14 && ny <= 0.60) {
             if (insideTaperedArc(nx, ny, arcSegs)) {
@@ -344,11 +357,12 @@ function renderIcon(size) {
           }
 
           if (inSkipGlyph) {
-            // Vibrant luminous amber-gold gradient (#FAAD14 -> #FFC125)
-            const tGold = Math.max(0, Math.min(1, (nx - 0.16) / 0.7));
-            r = 255;
-            g = Math.round(166 + 26 * tGold - 14 * Math.max(0, ny - 0.25));
-            b = Math.round(16 + 18 * tGold);
+            // Vivid Bilibili Blue gradient (#1CC0FA -> #00AEEC -> #0095D9)
+            const tBlue = Math.max(0, Math.min(1, (nx - 0.16) / 0.7));
+            const smallBlueBoost = size <= 24 ? 16 : 0;
+            r = Math.max(0, Math.round(24 * (1 - tBlue)));
+            g = Math.max(0, Math.round(190 - smallBlueBoost - 30 * tBlue - 10 * Math.max(0, ny - 0.25)));
+            b = Math.max(0, Math.round(250 - smallBlueBoost - 24 * tBlue));
           }
 
           rAcc += r;
