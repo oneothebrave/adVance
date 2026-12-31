@@ -72,6 +72,9 @@ test("Bugs #1, #2, #3, #8: manifest compliance, PNG icons, permissions & clean C
     .filter(Boolean);
 
   assert.ok(zipList.includes("manifest.json"));
+  assert.ok(zipList.includes("_locales/en/messages.json"));
+  assert.ok(zipList.includes("_locales/zh_CN/messages.json"));
+  assert.ok(zipList.includes("_locales/zh_TW/messages.json"));
   assert.ok(zipList.includes("icons/icon128.png"));
   assert.ok(zipList.includes("model_assets/sponsor_tagger_int8.onnx"));
   for (const entry of zipList) {
@@ -127,7 +130,7 @@ test("Bugs #9 & #11: zero-width/control line filtering, negative clamp, chronolo
   assert.equal(res.segments[0].duration, 25);
 });
 
-test("Bug #4: v1 anti-false-positive circuit breaker (>3 segments or >35% ratio & NaN/0/Inf guard)", () => {
+test("Bug #4: tiered anti-false-positive circuit breaker (>3 segs, >70% single / >45% multi & NaN/0/Inf guard)", () => {
   // Case A: 4 distinct 10s segments in a 600s video -> >3 segments trips fuse
   const fourSegLines = [];
   const fourSegProbs = [];
@@ -147,27 +150,55 @@ test("Bug #4: v1 anti-false-positive circuit breaker (>3 segments or >35% ratio 
   assert.equal(resCount.circuitBroken, true);
   assert.deepEqual(resCount.segments, []);
 
-  // Case B: 1 segment of 40s in a 100s video (40% > 35%) -> ratio trips fuse
-  const heavyLines = [
+  // Case B1: 1 segment of 40s in a 100s short video (40% <= 70% single-segment cap) -> allowed
+  const shortVideoLines = [
     { line_idx: 0, from: 10, to: 25, content: "段落一" },
     { line_idx: 1, from: 25, to: 38, content: "段落二" },
     { line_idx: 2, from: 38, to: 50, content: "段落三" },
     { line_idx: 3, from: 55, to: 100, content: "正常结尾" },
   ];
-  const heavyProbs = [0.95, 0.96, 0.91, 0.05];
-  const resRatio = postprocessSegments(heavyLines, heavyProbs, { videoDuration: 100 });
-  assert.equal(resRatio.circuitBroken, true);
-  assert.deepEqual(resRatio.segments, []);
+  const shortVideoProbs = [0.95, 0.96, 0.91, 0.05];
+  const resShortOk = postprocessSegments(shortVideoLines, shortVideoProbs, { videoDuration: 100 });
+  assert.equal(resShortOk.circuitBroken, false);
+  assert.equal(resShortOk.segments.length, 1);
+
+  // Case B2: 1 segment of 80s in a 100s video (80% > 70% single-segment cap, e.g. full-video ad) -> trips fuse
+  const fullAdLines = [
+    { line_idx: 0, from: 5, to: 35, content: "全片广告一" },
+    { line_idx: 1, from: 35, to: 65, content: "全片广告二" },
+    { line_idx: 2, from: 65, to: 85, content: "全片广告三" },
+    { line_idx: 3, from: 90, to: 100, content: "结尾" },
+  ];
+  const fullAdProbs = [0.95, 0.96, 0.91, 0.05];
+  const resFullAd = postprocessSegments(fullAdLines, fullAdProbs, { videoDuration: 100 });
+  assert.equal(resFullAd.circuitBroken, true);
+  assert.deepEqual(resFullAd.segments, []);
+
+  // Case B3: 2 segments totaling 50s in a 100s video (50% > 45% multi-segment cap) -> trips fuse
+  const multiSegLines = [
+    { line_idx: 0, from: 0, to: 10, content: "广告1_1" },
+    { line_idx: 1, from: 10, to: 20, content: "广告1_2" },
+    { line_idx: 2, from: 20, to: 25, content: "广告1_3" },
+    { line_idx: 3, from: 35, to: 50, content: "正常内容" },
+    { line_idx: 4, from: 55, to: 65, content: "广告2_1" },
+    { line_idx: 5, from: 65, to: 75, content: "广告2_2" },
+    { line_idx: 6, from: 75, to: 80, content: "广告2_3" },
+    { line_idx: 7, from: 85, to: 100, content: "正常结尾" },
+  ];
+  const multiSegProbs = [0.95, 0.95, 0.92, 0.05, 0.94, 0.93, 0.91, 0.05];
+  const resMultiRatio = postprocessSegments(multiSegLines, multiSegProbs, { videoDuration: 100 });
+  assert.equal(resMultiRatio.circuitBroken, true);
+  assert.deepEqual(resMultiRatio.segments, []);
 
   // Case C: NaN / 0 / Infinity videoDuration falls back cleanly to maxSubtitleEnd (100s) without NaN
   for (const badDur of [NaN, 0, -10, Infinity]) {
-    const resFallback = postprocessSegments(heavyLines, heavyProbs, { videoDuration: badDur });
+    const resFallback = postprocessSegments(fullAdLines, fullAdProbs, { videoDuration: badDur });
     assert.equal(resFallback.circuitBroken, true);
     assert.deepEqual(resFallback.segments, []);
   }
 
-  // Case D: 40s segment in a 200s video (20% <= 35%) -> allowed
-  const resOk = postprocessSegments(heavyLines, heavyProbs, { videoDuration: 200 });
+  // Case D: 40s segment in a 200s video (20%) -> allowed
+  const resOk = postprocessSegments(shortVideoLines, shortVideoProbs, { videoDuration: 200 });
   assert.equal(resOk.circuitBroken, false);
   assert.equal(resOk.segments.length, 1);
 
@@ -275,7 +306,8 @@ test("Bug #10: tokenizer.json lowercase=true resolves uppercase brands & elimina
   assert.equal(mixedRes.segments.length, 1);
   assert.ok(mixedRes.segments[0].start <= 15, `Segment should cover ad start 15s (got ${mixedRes.segments[0].start})`);
   assert.ok(mixedRes.segments[0].end >= 26.8, `Segment should cover ad end 26.8s (got ${mixedRes.segments[0].end})`);
-  assert.ok(mixedRes.segments[0].mean_prob > 0.9, `Expected high mean_prob, got ${mixedRes.segments[0].mean_prob}`);
+  assert.ok(mixedRes.segments[0].max_prob > 0.95, `Expected high max_prob, got ${mixedRes.segments[0].max_prob}`);
+  assert.ok(mixedRes.segments[0].mean_prob > 0.8, `Expected high mean_prob, got ${mixedRes.segments[0].mean_prob}`);
 
   await session.release();
 });
@@ -324,9 +356,16 @@ test("Bugs #12, #13, #17: Offscreen cancellation, explicit Tensor.dispose(), Inf
               injectInfOnce = false;
             }
             realLogits.dispose();
-            return {
+            const wrapped = {
               logits: new SpyTensor("float32", copy, realLogits.dims),
             };
+            if (realOut.hidden_states) {
+              const hsCopy = Float32Array.from(realOut.hidden_states.data);
+              const hsDims = realOut.hidden_states.dims;
+              realOut.hidden_states.dispose();
+              wrapped.hidden_states = new SpyTensor("float32", hsCopy, hsDims);
+            }
+            return wrapped;
           },
           async release() {
             releasedSessions += 1;
@@ -370,6 +409,18 @@ test("Bugs #12, #13, #17: Offscreen cancellation, explicit Tensor.dispose(), Inf
           ),
       };
     }
+    if (
+      inferenceConfigJson.global_head_onnx_file &&
+      url.endsWith(inferenceConfigJson.global_head_onnx_file)
+    ) {
+      const headBuf = fs.readFileSync(
+        path.join(ROOT, "model_assets", inferenceConfigJson.global_head_onnx_file),
+      );
+      return {
+        arrayBuffer: async () =>
+          headBuf.buffer.slice(headBuf.byteOffset, headBuf.byteOffset + headBuf.byteLength),
+      };
+    }
     throw new Error(`Unexpected fetch URL: ${url}`);
   };
 
@@ -386,10 +437,16 @@ test("Bugs #12, #13, #17: Offscreen cancellation, explicit Tensor.dispose(), Inf
     fetch: fetchMock,
     performance,
     console,
-    setTimeout,
+    setTimeout(fn, ms) {
+      const t = setTimeout(fn, ms);
+      if (t && typeof t.unref === "function") t.unref();
+      return t;
+    },
     clearTimeout,
     BigInt,
     BigInt64Array,
+    Float32Array,
+    Float64Array,
     Number,
     BertWordPieceTokenizer,
     DEFAULT_INFERENCE_OPTIONS: {
@@ -399,14 +456,20 @@ test("Bugs #12, #13, #17: Offscreen cancellation, explicit Tensor.dispose(), Inf
       sepTokenId: 102,
       padTokenId: 0,
       triggerTh: 0.85,
-      expandTh: 0.55,
+      expandTh: 0.5,
+      temperature: 1.0,
+      useTitle: false,
+      titlePrefix: "标题: ",
+      maxTitleTokens: 48,
       maxGapSec: 3.0,
       minDurationSec: 8.0,
       minLines: 3,
       maxSegments: 3,
-      maxAdDurationRatio: 0.35,
+      maxAdDurationRatio: 0.45,
+      singleSegmentMaxAdRatio: 0.7,
     },
     buildSlidingWindows,
+    cleanLineText,
     fuseAdAware,
     fuseCenterWeighted,
     parseSubtitleBody,
@@ -475,7 +538,12 @@ test("Bugs #12, #13, #17: Offscreen cancellation, explicit Tensor.dispose(), Inf
 
   // Wait for 60ms idle timer -> session.release() and OFFSCREEN_IDLE_CLOSE sent
   await new Promise((r) => setTimeout(r, 110));
-  assert.equal(releasedSessions, 1, "Idle Offscreen should release InferenceSession");
+  const expectedReleased = inferenceConfigJson.global_head_onnx_file ? 2 : 1;
+  assert.equal(
+    releasedSessions,
+    expectedReleased,
+    `Idle Offscreen should release all ${expectedReleased} InferenceSession(s)`,
+  );
   assert.ok(
     sentMessages.some((m) => m.type === "OFFSCREEN_IDLE_CLOSE"),
     "Idle Offscreen should notify background via OFFSCREEN_IDLE_CLOSE",
@@ -627,7 +695,11 @@ test("Bugs #4, #8, #12, #13, #16: background.js BVID normalization, *.hdslb.com 
     fetch: fetchMock,
     URL,
     console,
-    setTimeout,
+    setTimeout(fn, ms) {
+      const t = setTimeout(fn, ms);
+      if (t && typeof t.unref === "function") t.unref();
+      return t;
+    },
     clearTimeout,
     Date,
     Math,
@@ -849,7 +921,11 @@ test("Bugs #4, #5, #6, #7, #14, #16: content.js opening ad skip, SPA pushState g
     String,
     Array,
     Set,
-    setTimeout,
+    setTimeout(fn, ms) {
+      const t = setTimeout(fn, ms);
+      if (t && typeof t.unref === "function") t.unref();
+      return t;
+    },
     clearTimeout,
     setInterval(fn) {
       intervals.push(fn);
@@ -1100,7 +1176,11 @@ test("REPORT H-01 & M-02: manual seek during MSE seeking, 3x/background playback
     Array,
     Set,
     Boolean,
-    setTimeout,
+    setTimeout(fn, ms) {
+      const t = setTimeout(fn, ms);
+      if (t && typeof t.unref === "function") t.unref();
+      return t;
+    },
     clearTimeout,
     setInterval: () => 1,
     clearInterval() {},
@@ -1293,17 +1373,25 @@ test("REPORT L-01, M-01 & M-03: Offscreen short-subtitle cold-start bypass, idle
     },
     fetch: async (url) => {
       modelFetchCount += 1;
-      if (url.endsWith("inference_config.json")) return { json: async () => inferenceConfigJson };
+      if (url.endsWith("inference_config.json")) {
+        return { json: async () => ({ ...inferenceConfigJson, global_head_onnx_file: null }) };
+      }
       if (url.endsWith("tokenizer.json")) return { json: async () => tokenizerJson };
       if (url.endsWith("sponsor_tagger_int8.onnx")) return { arrayBuffer: async () => new ArrayBuffer(16) };
       throw new Error(`Unexpected URL ${url}`);
     },
     performance,
     console,
-    setTimeout,
+    setTimeout(fn, ms) {
+      const t = setTimeout(fn, ms);
+      if (t && typeof t.unref === "function") t.unref();
+      return t;
+    },
     clearTimeout,
     BigInt,
     BigInt64Array,
+    Float32Array,
+    Float64Array,
     Number,
     BertWordPieceTokenizer,
     DEFAULT_INFERENCE_OPTIONS: {
@@ -1313,14 +1401,20 @@ test("REPORT L-01, M-01 & M-03: Offscreen short-subtitle cold-start bypass, idle
       sepTokenId: 102,
       padTokenId: 0,
       triggerTh: 0.85,
-      expandTh: 0.55,
+      expandTh: 0.5,
+      temperature: 1.0,
+      useTitle: false,
+      titlePrefix: "标题: ",
+      maxTitleTokens: 48,
       maxGapSec: 3.0,
       minDurationSec: 8.0,
       minLines: 3,
       maxSegments: 3,
-      maxAdDurationRatio: 0.35,
+      maxAdDurationRatio: 0.45,
+      singleSegmentMaxAdRatio: 0.7,
     },
     buildSlidingWindows,
+    cleanLineText,
     fuseAdAware,
     fuseCenterWeighted,
     parseSubtitleBody,
@@ -1363,7 +1457,7 @@ test("REPORT L-01, M-01 & M-03: Offscreen short-subtitle cold-start bypass, idle
   assert.equal(twoLineResp.lineCount, 2);
   assert.equal(sessionCreateCount, 0, "L-01: < minLines (2 < 3) subtitles must bypass ONNX cold start");
 
-  // 2) M-03: videoDuration=0 in offscreen.js falls back to maxSubtitleEnd (50s) and trips 35% ratio fuse (40s / 50s = 80%)
+  // 2) M-03: videoDuration=0 in offscreen.js falls back to maxSubtitleEnd (50s) and trips 70% single-segment ratio fuse (40s / 50s = 80%)
   releaseGateResolve = "HOLD";
   const fuseResp = await invoke({
     target: "offscreen",
@@ -1381,7 +1475,7 @@ test("REPORT L-01, M-01 & M-03: Offscreen short-subtitle cold-start bypass, idle
   assert.equal(
     fuseResp.circuitBroken,
     true,
-    "M-03: Offscreen with videoDuration=0 must fall back to maxSubtitleEnd and trip 35% circuit breaker",
+    "M-03: Offscreen with videoDuration=0 must fall back to maxSubtitleEnd and trip 70% single-segment circuit breaker",
   );
   assert.equal(fuseResp.segments.length, 0);
 
@@ -1597,7 +1691,11 @@ test("REPORT M-01, M-04, L-01 & L-04: manifest /festival/* route, WBI query-stri
     String,
     Boolean,
     console: { log() {}, warn() {}, error() {} },
-    setTimeout,
+    setTimeout(fn, ms) {
+      const t = setTimeout(fn, ms);
+      if (t && typeof t.unref === "function") t.unref();
+      return t;
+    },
     clearTimeout,
     Date,
     Math,
@@ -1757,4 +1855,390 @@ test("Ad-Aware fusion preserves sighted-window lead-in scores without inflating 
   assert.equal(res.segments[0].start, 4);
   assert.equal(res.segments[0].end, 20);
   assert.deepEqual(res.segments[0].line_range, [1, 4]);
+});
+
+// ---------------------------------------------------------------------------
+// 13. Chrome i18n Multi-Language Store Listing & Content UI Localization
+// ---------------------------------------------------------------------------
+test("Chrome i18n: multi-language _locales metadata limits & content.js UI localization", async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+  assert.equal(manifest.default_locale, "en", "default_locale should be 'en' for English & global CWS discoverability");
+  assert.equal(manifest.name, "__MSG_extName__");
+  assert.equal(manifest.description, "__MSG_extDescription__");
+  assert.ok(manifest.short_name && manifest.short_name.length <= 12);
+
+  const locales = ["en", "zh_CN", "zh_TW"];
+  const requiredKeys = ["extName", "extDescription", "markerTooltip", "toastSkipped", "toastUndo"];
+  for (const locale of locales) {
+    const msgPath = path.join(ROOT, "_locales", locale, "messages.json");
+    assert.ok(fs.existsSync(msgPath), `Missing ${msgPath}`);
+    const messages = JSON.parse(fs.readFileSync(msgPath, "utf8"));
+    for (const key of requiredKeys) {
+      assert.ok(
+        messages[key] && typeof messages[key].message === "string" && messages[key].message.trim().length > 0,
+        `Locale ${locale} missing non-empty "${key}"`,
+      );
+    }
+    assert.ok(
+      messages.extName.message.length <= 75,
+      `Locale ${locale} extName length (${messages.extName.message.length}) exceeds CWS 75-char limit`,
+    );
+    assert.ok(
+      messages.extDescription.message.length <= 132,
+      `Locale ${locale} extDescription length (${messages.extDescription.message.length}) exceeds CWS 132-char limit`,
+    );
+  }
+
+  // Verify content.js renders English UI text when chrome.i18n.getMessage returns English strings
+  const enMessages = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "_locales/en/messages.json"), "utf8"),
+  );
+  const fakeEnI18n = {
+    getMessage(key, substitutions) {
+      const entry = enMessages[key];
+      if (!entry) return "";
+      let text = entry.message;
+      const subs = Array.isArray(substitutions) ? substitutions : substitutions ? [substitutions] : [];
+      if (entry.placeholders) {
+        for (const [phName, phDef] of Object.entries(entry.placeholders)) {
+          const idx = Number(String(phDef.content).replace("$", "")) - 1;
+          const val = subs[idx] ?? "";
+          text = text.replace(new RegExp(`\\$${phName}\\$`, "gi"), val);
+        }
+      }
+      return text;
+    },
+  };
+
+  function makeMiniEl(tagName) {
+    const listeners = {};
+    const children = [];
+    return {
+      tagName: tagName.toUpperCase(),
+      className: "",
+      id: "",
+      title: "",
+      type: "",
+      textContent: "",
+      style: {},
+      dataset: {},
+      children,
+      appendChild(child) {
+        children.push(child);
+        return child;
+      },
+      addEventListener(ev, fn) {
+        (listeners[ev] ||= []).push(fn);
+      },
+      removeEventListener() {},
+      remove() {},
+      querySelector() {
+        return null;
+      },
+      querySelectorAll() {
+        return [];
+      },
+    };
+  }
+
+  const videoEl = makeMiniEl("video");
+  videoEl.currentTime = 105;
+  videoEl.duration = 600;
+  videoEl.readyState = 4;
+  videoEl.playbackRate = 1;
+  videoEl.currentSrc = "blob:https://www.bilibili.com/en-i18n-test";
+  const progressWrap = makeMiniEl("div");
+  const playerArea = makeMiniEl("div");
+  const bodyEl = makeMiniEl("body");
+  const headEl = makeMiniEl("head");
+
+  const documentStub = {
+    head: headEl,
+    body: bodyEl,
+    getElementById: () => null,
+    createElement: (tag) => makeMiniEl(tag),
+    querySelector(sel) {
+      if (sel === "video") return videoEl;
+      if (sel === ".bpx-player-progress-schedule-wrap") return progressWrap;
+      if (sel === ".bpx-player-video-area") return playerArea;
+      return null;
+    },
+    querySelectorAll: () => [],
+  };
+
+  const sandbox = {
+    window: {
+      location: { href: "https://www.bilibili.com/video/BV1i18nTst12" },
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    location: { href: "https://www.bilibili.com/video/BV1i18nTst12" },
+    document: documentStub,
+    getComputedStyle: () => ({ position: "relative" }),
+    chrome: {
+      i18n: fakeEnI18n,
+      runtime: {
+        lastError: null,
+        async sendMessage() {
+          return {
+            ok: true,
+            status: "ready",
+            circuitBroken: false,
+            duration: 600,
+            maxSubtitleEnd: 590,
+            segments: [{ start: 100, end: 130 }],
+          };
+        },
+      },
+    },
+    console: { log() {}, warn() {}, error() {} },
+    URL,
+    Date,
+    Math,
+    Number,
+    Set,
+    Array,
+    Object,
+    String,
+    setTimeout(fn, ms) {
+      const t = setTimeout(fn, ms);
+      if (t && typeof t.unref === "function") t.unref();
+      return t;
+    },
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
+  };
+
+  const contentCode = fs.readFileSync(path.join(ROOT, "content.js"), "utf8");
+  vm.runInNewContext(contentCode, sandbox);
+  await new Promise((r) => setTimeout(r, 20));
+
+  const markerLayer = progressWrap.children.find((c) => c.className === "advance-marker-layer");
+  assert.ok(markerLayer && markerLayer.children.length === 1, "Progress marker should be rendered");
+  assert.equal(
+    markerLayer.children[0].title,
+    "Possible sponsor segment 01:40 - 02:10",
+    "Marker tooltip should use English i18n message",
+  );
+
+  const toastEl = playerArea.children.find((c) => c.className === "advance-toast");
+  assert.ok(toastEl && toastEl.children.length === 2, "Skip toast should be rendered");
+  assert.equal(
+    toastEl.children[0].textContent,
+    "Auto-skipped sponsor (01:40 - 02:10)",
+    "Toast text should use English i18n message",
+  );
+  assert.equal(toastEl.children[1].textContent, "Undo", "Undo button should use English i18n message");
+});
+
+test("V4 title context injection: buildSlidingWindows prepends [CLS] title [SEP] cleanly without scoring title SEP", () => {
+  const tokenizer = new BertWordPieceTokenizer(tokenizerJson);
+  const titleIds = tokenizer.encodeIds("标题: 《复联5》剧透点评！").slice(0, 48);
+  assert.ok(titleIds.length > 3, "Title should encode into >3 tokens");
+
+  const lines = Array.from({ length: 12 }, (_, i) => ({
+    line_idx: i,
+    from: i * 3,
+    to: i * 3 + 2.8,
+    content: `测试字幕第${i}行内容用于验证滑动切窗标题前缀对齐`,
+  }));
+  const lineTokenIds = lines.map((l) => tokenizer.encodeIds(l.content));
+
+  const winsWithTitle = buildSlidingWindows(lineTokenIds, lines, {
+    clsTokenId: 101,
+    sepTokenId: 102,
+    maxLength: 80,
+    overlapTokens: 20,
+    titleTokenIds: titleIds,
+  });
+  const winsNoTitle = buildSlidingWindows(lineTokenIds, lines, {
+    clsTokenId: 101,
+    sepTokenId: 102,
+    maxLength: 80,
+    overlapTokens: 20,
+  });
+
+  assert.ok(winsWithTitle.length >= 2, "Should split into multiple windows under maxLength=80");
+  const expectedHeaderLen = 1 + titleIds.length + 1; // [CLS] + titleIds + [SEP]
+  for (const w of winsWithTitle) {
+    assert.ok(w.inputIds.length <= 80, `Window length ${w.inputIds.length} must stay <= 80`);
+    assert.equal(w.inputIds[0], 101);
+    assert.deepEqual(w.inputIds.slice(1, 1 + titleIds.length), titleIds);
+    assert.equal(w.inputIds[1 + titleIds.length], 102, "Title must end with [SEP]");
+    assert.ok(w.linePositions.length > 0);
+    // Title's trailing [SEP] MUST NOT be in linePositions
+    for (const lp of w.linePositions) {
+      assert.ok(lp.sepPos >= expectedHeaderLen, "Subtitle sepPos must come strictly after title header");
+      assert.equal(w.inputIds[lp.sepPos], 102);
+    }
+  }
+  assert.equal(winsNoTitle[0].inputIds[0], 101);
+  assert.ok(
+    winsNoTitle[0].linePositions[0].sepPos < winsWithTitle[0].linePositions[0].sepPos,
+    "With-title sepPos must shift right by title header length",
+  );
+});
+
+test("V5 two-stage video global head: offscreen.js fuses Stage 1 hidden_states + base_logits into Stage 2 and disposes all tensors", async () => {
+  const offscreenSrc = fs
+    .readFileSync(path.join(ROOT, "offscreen.js"), "utf8")
+    .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\s*/gm, "");
+
+  let created = 0;
+  let disposed = 0;
+  let stage2Called = 0;
+  let stage2Shape = null;
+
+  class MockTensor {
+    constructor(type, data, dims) {
+      this.type = type;
+      this.data = data;
+      this.dims = dims;
+      created += 1;
+    }
+    dispose() {
+      disposed += 1;
+    }
+  }
+
+  let onMessageListener = null;
+  const H = 4;
+  const sandbox = {
+    console: { log() {}, warn() {}, error() {} },
+    performance,
+    setTimeout(fn, ms) {
+      const t = setTimeout(fn, ms);
+      if (t && typeof t.unref === "function") t.unref();
+      return t;
+    },
+    clearTimeout,
+    BigInt,
+    BigInt64Array,
+    Float32Array,
+    Float64Array,
+    Int32Array,
+    Number,
+    Math,
+    Array,
+    Object,
+    Set,
+    String,
+    Promise,
+    Error,
+    fetch: async (url) => {
+      if (url.endsWith("inference_config.json")) {
+        return {
+          json: async () => ({
+            ...inferenceConfigJson,
+            global_head_onnx_file: "video_global_head.onnx",
+            hidden_size: H,
+            use_title: false,
+          }),
+        };
+      }
+      if (url.endsWith("tokenizer.json")) {
+        return { json: async () => tokenizerJson };
+      }
+      return { arrayBuffer: async () => new ArrayBuffer(16) };
+    },
+    chrome: {
+      runtime: {
+        getURL: (p) => `chrome-extension://test/${p}`,
+        sendMessage: async () => ({ ok: true }),
+        onMessage: { addListener: (fn) => { onMessageListener = fn; } },
+      },
+    },
+    ort: {
+      env: { wasm: {} },
+      Tensor: MockTensor,
+      InferenceSession: {
+        create: async (_buf) => {
+          const isHead = stage2Called === -1; // first create is Stage 1, second is Stage 2
+          if (!isHead && created === 0 && stage2Shape === null) {
+            stage2Shape = "S1_CREATED";
+            return {
+              inputNames: ["input_ids", "attention_mask"],
+              outputNames: ["logits", "hidden_states"],
+              run: async (feeds) => {
+                const seqLen = feeds.input_ids.dims[1];
+                const logits = new Float32Array(seqLen).fill(-2.0);
+                const hidden = new Float32Array(seqLen * H).fill(0.5);
+                return {
+                  logits: new MockTensor("float32", logits, [1, seqLen]),
+                  hidden_states: new MockTensor("float32", hidden, [1, seqLen, H]),
+                };
+              },
+              release: async () => {},
+            };
+          }
+          return {
+            inputNames: ["line_embs", "base_logits"],
+            outputNames: ["logits"],
+            run: async (feeds) => {
+              stage2Called += 1;
+              stage2Shape = feeds.line_embs.dims;
+              const nLines = feeds.base_logits.dims[1];
+              // Stage 2 rescues lines 1..4 into a clear sponsor segment!
+              const out = new Float32Array(nLines).fill(-4.0);
+              for (let i = 1; i <= 4 && i < nLines; i++) out[i] = 4.0;
+              return { logits: new MockTensor("float32", out, [1, nLines]) };
+            },
+            release: async () => {},
+          };
+        },
+      },
+    },
+    BertWordPieceTokenizer,
+    DEFAULT_INFERENCE_OPTIONS: {
+      maxLength: 512,
+      overlapTokens: 256,
+      clsTokenId: 101,
+      sepTokenId: 102,
+      padTokenId: 0,
+      triggerTh: 0.85,
+      expandTh: 0.5,
+      temperature: 1.0,
+      useTitle: false,
+      titlePrefix: "标题: ",
+      maxTitleTokens: 48,
+      maxGapSec: 3.0,
+      minDurationSec: 8.0,
+      minLines: 3,
+      maxSegments: 3,
+      maxAdDurationRatio: 0.45,
+      singleSegmentMaxAdRatio: 0.7,
+    },
+    buildSlidingWindows,
+    cleanLineText,
+    fuseAdAware,
+    fuseCenterWeighted,
+    parseSubtitleBody,
+    postprocessSegments,
+    safeSigmoid,
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(offscreenSrc, sandbox, { filename: "offscreen.js" });
+
+  const body = Array.from({ length: 8 }, (_, i) => ({
+    from: i * 3,
+    to: i * 3 + 2.8,
+    content: `测试全局聚合第${i}句字幕`,
+  }));
+
+  const resp = await new Promise((resolve) => {
+    onMessageListener(
+      { target: "offscreen", type: "OFFSCREEN_INFER", requestId: 99, body, options: { videoDuration: 120, idleTimeoutMs: 20 } },
+      {},
+      resolve,
+    );
+  });
+
+  assert.equal(resp.ok, true);
+  assert.equal(stage2Called, 1, "Stage 2 VideoGlobalHead must be invoked once per video");
+  assert.deepEqual(Array.from(stage2Shape), [1, 8, H], "Stage 2 line_embs shape must be [1, numLines, hiddenSize]");
+  assert.equal(resp.segments.length, 1, "Stage 2 rescued logits should yield 1 sponsor segment");
+  assert.equal(resp.segments[0].start, 3);
+  assert.equal(resp.segments[0].end, 14.8);
+  assert.equal(disposed, created, `All created tensors (${created}) must be disposed (got ${disposed})`);
 });

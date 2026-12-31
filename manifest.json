@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "adVance - AI Sponsor Skip for Bilibili",
+  "default_locale": "en",
+  "name": "__MSG_extName__",
   "short_name": "adVance",
-  "version": "0.2.1",
-  "description": "基于本地 ONNX INT8 语义模型的 B 站口播恰饭片段自动识别与跳过插件",
+  "version": "1.0.0",
+  "description": "__MSG_extDescription__",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",

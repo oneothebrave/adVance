@@ -6,6 +6,7 @@ import { BertWordPieceTokenizer } from "./tokenizer.js";
 import {
   DEFAULT_INFERENCE_OPTIONS,
   buildSlidingWindows,
+  cleanLineText,
   fuseAdAware,
   parseSubtitleBody,
   postprocessSegments,
@@ -44,6 +45,9 @@ function scheduleIdleClose(timeoutMs = OFFSCREEN_IDLE_TIMEOUT_MS) {
           const eng = await currentEnginePromise;
           if (eng?.session && typeof eng.session.release === "function") {
             await eng.session.release();
+          }
+          if (eng?.globalHeadSession && typeof eng.globalHeadSession.release === "function") {
+            await eng.globalHeadSession.release();
           }
         } catch (_) {
           // Ignore release errors during teardown
@@ -122,7 +126,18 @@ async function initEngine() {
     graphOptimizationLevel: "all",
   });
 
-  return { ort, config: configJson, tokenizer, session };
+  let globalHeadSession = null;
+  if (configJson.global_head_onnx_file) {
+    const headBuffer = await fetch(
+      chrome.runtime.getURL(`model_assets/${configJson.global_head_onnx_file}`),
+    ).then((r) => r.arrayBuffer());
+    globalHeadSession = await ort.InferenceSession.create(headBuffer, {
+      executionProviders: ["wasm"],
+      graphOptimizationLevel: "all",
+    });
+  }
+
+  return { ort, config: configJson, tokenizer, session, globalHeadSession };
 }
 
 async function runSubtitleInference(body, overrides = {}, requestId = null) {
@@ -160,7 +175,7 @@ async function runSubtitleInference(body, overrides = {}, requestId = null) {
     };
   }
 
-  const { ort, config, tokenizer, session } = await getEngine();
+  const { ort, config, tokenizer, session, globalHeadSession } = await getEngine();
 
   if (requestId !== null && cancelledRequestIds.has(requestId)) {
     return { cancelled: true };
@@ -194,6 +209,29 @@ async function runSubtitleInference(body, overrides = {}, requestId = null) {
   const maxAdDurationRatio = Number(
     overrides.maxAdDurationRatio ?? DEFAULT_INFERENCE_OPTIONS.maxAdDurationRatio,
   );
+  const singleSegmentMaxAdRatio = Number(
+    overrides.singleSegmentMaxAdRatio ?? DEFAULT_INFERENCE_OPTIONS.singleSegmentMaxAdRatio,
+  );
+  const rawTemp = Number(
+    overrides.temperature ?? config.temperature ?? DEFAULT_INFERENCE_OPTIONS.temperature ?? 1.0,
+  );
+  const temperature = Number.isFinite(rawTemp) && rawTemp > 0 ? rawTemp : 1.0;
+  const useTitle = Boolean(
+    overrides.useTitle ?? config.use_title ?? DEFAULT_INFERENCE_OPTIONS.useTitle,
+  );
+  const titlePrefix = String(
+    overrides.titlePrefix ?? config.title_prefix ?? DEFAULT_INFERENCE_OPTIONS.titlePrefix,
+  );
+  const rawMaxTitleTokens = Number(
+    overrides.maxTitleTokens ??
+      config.max_title_tokens ??
+      DEFAULT_INFERENCE_OPTIONS.maxTitleTokens,
+  );
+  const maxTitleTokens =
+    Number.isFinite(rawMaxTitleTokens) && rawMaxTitleTokens > 0
+      ? Math.floor(rawMaxTitleTokens)
+      : DEFAULT_INFERENCE_OPTIONS.maxTitleTokens;
+  const cleanedVideoTitle = cleanLineText(overrides.videoTitle ?? "");
   const videoDuration =
     overrides.videoDuration !== undefined ? Number(overrides.videoDuration) : undefined;
 
@@ -226,11 +264,17 @@ async function runSubtitleInference(body, overrides = {}, requestId = null) {
     };
   }
 
+  const titleTokenIds =
+    useTitle && cleanedVideoTitle
+      ? tokenizer.encodeIds(`${titlePrefix}${cleanedVideoTitle}`).slice(0, maxTitleTokens)
+      : [];
+
   const windows = buildSlidingWindows(lineTokenIds, lines, {
     clsTokenId,
     sepTokenId,
     maxLength,
     overlapTokens,
+    titleTokenIds,
   });
   const tokenizeMs = performance.now() - tTokStart;
 
@@ -238,6 +282,11 @@ async function runSubtitleInference(body, overrides = {}, requestId = null) {
   const tInfStart = performance.now();
   const windowPredictions = [];
   const inputNames = session.inputNames || ["input_ids", "attention_mask"];
+  const useGlobalHead = Boolean(globalHeadSession);
+  let hiddenSize = Number(config.hidden_size) || 0;
+  let embSum = useGlobalHead && hiddenSize > 0 ? new Float32Array(lines.length * hiddenSize) : null;
+  const logitSum = useGlobalHead ? new Float64Array(lines.length) : null;
+  const weightSum = useGlobalHead ? new Float64Array(lines.length) : null;
 
   for (let wIdx = 0; wIdx < windows.length; wIdx++) {
     if (wIdx > 0) {
@@ -271,42 +320,115 @@ async function runSubtitleInference(body, overrides = {}, requestId = null) {
       const logitsTensor = outputs.logits ?? outputs[session.outputNames[0]];
       const logits = logitsTensor.data;
 
-      const preds = [];
-      let nanCount = 0;
-      for (const pos of win.linePositions) {
-        const rawLogit = Number(logits[pos.sepPos]);
-        if (Number.isNaN(rawLogit)) {
-          nanCount += 1;
+      if (useGlobalHead) {
+        const hiddenTensor = outputs.hidden_states ?? outputs[session.outputNames[1]];
+        if (!hiddenTensor) {
+          throw new Error("Stage 1 ONNX 缺少 hidden_states 输出");
         }
-        preds.push({
-          seqIdx: pos.seqIdx,
-          prob: safeSigmoid(rawLogit),
-        });
+        const hData = hiddenTensor.data;
+        if (!hiddenSize) {
+          hiddenSize = Number(hiddenTensor.dims?.[hiddenTensor.dims.length - 1]) || 0;
+        }
+        if (!embSum && hiddenSize > 0) {
+          embSum = new Float32Array(lines.length * hiddenSize);
+        }
+        const nWin = win.linePositions.length;
+        const half = (nWin - 1) / 2.0;
+        let nanCount = 0;
+        for (let k = 0; k < nWin; k++) {
+          const pos = win.linePositions[k];
+          const rawLogit = Number(logits[pos.sepPos]);
+          if (Number.isNaN(rawLogit)) {
+            nanCount += 1;
+          }
+          const w = nWin <= 1 ? 1.0 : 1.0 - 0.5 * (Math.abs(k - half) / half);
+          logitSum[pos.seqIdx] += (Number.isFinite(rawLogit) ? rawLogit : 0) * w;
+          weightSum[pos.seqIdx] += w;
+          const srcOffset = pos.sepPos * hiddenSize;
+          const dstOffset = pos.seqIdx * hiddenSize;
+          for (let d = 0; d < hiddenSize; d++) {
+            embSum[dstOffset + d] += hData[srcOffset + d] * w;
+          }
+        }
+        if (nWin > 0 && nanCount === nWin) {
+          throw new Error("ONNX Stage 1 推理输出全为 NaN");
+        }
+      } else {
+        const preds = [];
+        let nanCount = 0;
+        for (const pos of win.linePositions) {
+          const rawLogit = Number(logits[pos.sepPos]);
+          if (Number.isNaN(rawLogit)) {
+            nanCount += 1;
+          }
+          preds.push({
+            seqIdx: pos.seqIdx,
+            prob: safeSigmoid(rawLogit / temperature),
+          });
+        }
+        if (win.linePositions.length > 0 && nanCount === win.linePositions.length) {
+          throw new Error("ONNX 推理输出全为 NaN");
+        }
+        windowPredictions.push(preds);
       }
-      if (win.linePositions.length > 0 && nanCount === win.linePositions.length) {
-        throw new Error("ONNX 推理输出全为 NaN");
-      }
-      windowPredictions.push(preds);
     } finally {
       disposeTensorMap(feeds);
       disposeTensorMap(outputs);
     }
   }
-  const inferenceMs = performance.now() - tInfStart;
 
   if (requestId !== null && cancelledRequestIds.has(requestId)) {
     return { cancelled: true };
   }
 
-  // 3. Center-weighted fusion, dual-threshold post-processing & v1 circuit breaker
+  let triggerProbs;
+  let expandProbs;
+  if (useGlobalHead) {
+    const nLines = lines.length;
+    const lineEmbs = new Float32Array(nLines * hiddenSize);
+    const baseLogits = new Float32Array(nLines);
+    for (let i = 0; i < nLines; i++) {
+      const denom = weightSum[i] > 0 ? weightSum[i] : 1.0;
+      baseLogits[i] = logitSum[i] / denom;
+      const offset = i * hiddenSize;
+      for (let d = 0; d < hiddenSize; d++) {
+        lineEmbs[offset + d] = embSum[offset + d] / denom;
+      }
+    }
+    const headFeeds = {
+      line_embs: new ort.Tensor("float32", lineEmbs, [1, nLines, hiddenSize]),
+      base_logits: new ort.Tensor("float32", baseLogits, [1, nLines]),
+    };
+    let headOutputs = null;
+    try {
+      headOutputs = await globalHeadSession.run(headFeeds);
+      const finalTensor = headOutputs.logits ?? headOutputs[globalHeadSession.outputNames[0]];
+      const finalData = finalTensor.data;
+      const probs = new Float64Array(nLines);
+      for (let i = 0; i < nLines; i++) {
+        probs[i] = safeSigmoid(Number(finalData[i]) / temperature);
+      }
+      triggerProbs = probs;
+      expandProbs = probs;
+    } finally {
+      disposeTensorMap(headFeeds);
+      disposeTensorMap(headOutputs);
+    }
+  } else {
+    const fused = fuseAdAware(lines.length, windowPredictions, {
+      sightedTh: triggerTh,
+    });
+    triggerProbs = fused.triggerProbs;
+    expandProbs = fused.expandProbs;
+  }
+  const inferenceMs = performance.now() - tInfStart;
+
+  // 3. Dual-threshold post-processing & tiered circuit breaker
   let maxSubtitleEnd = 0;
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].to > maxSubtitleEnd) maxSubtitleEnd = lines[i].to;
   }
 
-  const { triggerProbs, expandProbs } = fuseAdAware(lines.length, windowPredictions, {
-    sightedTh: triggerTh,
-  });
   const { segments, circuitBroken, circuitBreakReason } = postprocessSegments(lines, triggerProbs, {
     triggerTh,
     expandTh,
@@ -316,6 +438,7 @@ async function runSubtitleInference(body, overrides = {}, requestId = null) {
     minLines,
     maxSegments,
     maxAdDurationRatio,
+    singleSegmentMaxAdRatio,
     videoDuration,
   });
 

@@ -1,0 +1,42 @@
+{
+  "extName": {
+    "message": "adVance - AI Sponsor Skipper for Bilibili",
+    "description": "Extension name displayed in Chrome Web Store and Chrome"
+  },
+  "extDescription": {
+    "message": "Auto-skip Bilibili spoken sponsor segments with a local ONNX AI model. 100% on-device, zero data collection.",
+    "description": "Short summary displayed in Chrome Web Store and chrome://extensions"
+  },
+  "markerTooltip": {
+    "message": "Possible sponsor segment $START$ - $END$",
+    "description": "Tooltip on progress bar amber marker",
+    "placeholders": {
+      "start": {
+        "content": "$1",
+        "example": "01:20"
+      },
+      "end": {
+        "content": "$2",
+        "example": "02:05"
+      }
+    }
+  },
+  "toastSkipped": {
+    "message": "Auto-skipped sponsor ($START$ - $END$)",
+    "description": "Toast text shown after auto-skipping a sponsor segment",
+    "placeholders": {
+      "start": {
+        "content": "$1",
+        "example": "01:20"
+      },
+      "end": {
+        "content": "$2",
+        "example": "02:05"
+      }
+    }
+  },
+  "toastUndo": {
+    "message": "Undo",
+    "description": "Undo button label in skip toast"
+  }
+}

@@ -6,17 +6,22 @@
 
 export const DEFAULT_INFERENCE_OPTIONS = {
   maxLength: 512,
-  overlapTokens: 128,
+  overlapTokens: 256,
   clsTokenId: 101,
   sepTokenId: 102,
   padTokenId: 0,
-  triggerTh: 0.85,
-  expandTh: 0.55,
+  triggerTh: 0.8,
+  expandTh: 0.6,
+  temperature: 1.0,
+  useTitle: false,
+  titlePrefix: "标题: ",
+  maxTitleTokens: 48,
   maxGapSec: 3.0,
   minDurationSec: 8.0,
   minLines: 3,
   maxSegments: 3,
-  maxAdDurationRatio: 0.35,
+  maxAdDurationRatio: 0.45,
+  singleSegmentMaxAdRatio: 0.7,
 };
 
 const RE_INVISIBLE_OR_CONTROL =
@@ -55,7 +60,9 @@ export function parseSubtitleBody(body) {
   }
 
   // Chronological stable sort to guard against dual-track / out-of-order CC annotations
-  lines.sort((a, b) => a.from - b.from || a.to - b.to || a.line_idx - b.line_idx);
+  lines.sort(
+    (a, b) => a.from - b.from || a.to - b.to || a.line_idx - b.line_idx,
+  );
   return lines;
 }
 
@@ -74,21 +81,29 @@ export function buildSlidingWindows(
     sepTokenId = 102,
     maxLength = 512,
     overlapTokens = 128,
+    titleTokenIds = [],
   } = {},
 ) {
   const nTotal = lines.length;
   if (nTotal === 0) return [];
 
-  const maxLineTokens = maxLength - 2;
+  const hasTitle = Array.isArray(titleTokenIds) && titleTokenIds.length > 0;
+  const headerIds = hasTitle
+    ? [clsTokenId, ...titleTokenIds, sepTokenId]
+    : [clsTokenId];
+  const subtitleBudget = maxLength - headerIds.length;
+  const maxLineTokens = subtitleBudget - 1;
   if (maxLineTokens <= 0) {
-    throw new Error(`maxLength must be > 2, got ${maxLength}`);
+    throw new Error(
+      `maxLength (${maxLength}) too small for header (${headerIds.length})`,
+    );
   }
 
   const windows = [];
   let start = 0;
 
   while (start < nTotal) {
-    const inputIds = [clsTokenId];
+    const inputIds = headerIds.slice();
     // Each entry: { seqIdx, lineIdx, sepPos }
     const linePositions = [];
 
@@ -121,7 +136,10 @@ export function buildSlidingWindows(
     }
 
     const nextLineCost = Math.min(lineTokenIds[end].length, maxLineTokens) + 1;
-    const maxAllowedOverlap = Math.min(overlapTokens, maxLength - 1 - nextLineCost);
+    const maxAllowedOverlap = Math.min(
+      overlapTokens,
+      subtitleBudget - nextLineCost,
+    );
 
     let accOverlap = 0;
     let nextStart = end;
@@ -175,8 +193,15 @@ export function fuseCenterWeighted(numLines, windowPredictions) {
  *   fuse across sighted windows only so blind pre/post windows do not dilute lead-in/tail scores;
  *   otherwise fall back to `triggerProbs`.
  */
-export function fuseAdAware(numLines, windowPredictions, { sightedTh = 0.85 } = {}) {
-  const { probs: triggerProbs, counts } = fuseCenterWeighted(numLines, windowPredictions);
+export function fuseAdAware(
+  numLines,
+  windowPredictions,
+  { sightedTh = 0.85 } = {},
+) {
+  const { probs: triggerProbs, counts } = fuseCenterWeighted(
+    numLines,
+    windowPredictions,
+  );
 
   const sProbSum = new Float64Array(numLines);
   const sWeightSum = new Float64Array(numLines);
@@ -203,16 +228,19 @@ export function fuseAdAware(numLines, windowPredictions, { sightedTh = 0.85 } = 
 
   const expandProbs = new Float64Array(numLines);
   for (let i = 0; i < numLines; i++) {
-    expandProbs[i] = sWeightSum[i] > 0 ? sProbSum[i] / sWeightSum[i] : triggerProbs[i];
+    expandProbs[i] =
+      sWeightSum[i] > 0 ? sProbSum[i] / sWeightSum[i] : triggerProbs[i];
   }
 
   return { triggerProbs, expandProbs, counts };
 }
 
 /**
- * v1 Anti-false-positive circuit breaker:
- * Clears all skip segments if segment count > maxSegments (3)
- * or cumulative ad duration ratio > maxAdDurationRatio (35%),
+ * Anti-false-positive circuit breaker (V3 tuned):
+ * Clears all skip segments if segment count > maxSegments (3),
+ * OR if cumulative ad duration ratio exceeds:
+ * - singleSegmentMaxAdRatio (70%) when segments.length === 1 (preserves normal 40-65s ads in 1.5-3m short videos)
+ * - maxAdDurationRatio (45%) when segments.length >= 2 (blocks multi-segment false-positive storms)
  * with NaN / 0 / Infinity denominator protection.
  */
 export function applyCircuitBreaker(
@@ -221,6 +249,7 @@ export function applyCircuitBreaker(
   {
     maxSegments = DEFAULT_INFERENCE_OPTIONS.maxSegments,
     maxAdDurationRatio = DEFAULT_INFERENCE_OPTIONS.maxAdDurationRatio,
+    singleSegmentMaxAdRatio = DEFAULT_INFERENCE_OPTIONS.singleSegmentMaxAdRatio,
     fallbackDurationSec = 0,
   } = {},
 ) {
@@ -233,7 +262,11 @@ export function applyCircuitBreaker(
     };
   }
 
-  if (Number.isFinite(maxSegments) && maxSegments >= 0 && segments.length > maxSegments) {
+  if (
+    Number.isFinite(maxSegments) &&
+    maxSegments >= 0 &&
+    segments.length > maxSegments
+  ) {
     return {
       segments: [],
       circuitBroken: true,
@@ -249,23 +282,33 @@ export function applyCircuitBreaker(
         ? fallbackDurationSec
         : 0;
 
+  const activeMaxRatio =
+    segments.length === 1 &&
+    Number.isFinite(singleSegmentMaxAdRatio) &&
+    singleSegmentMaxAdRatio > 0
+      ? singleSegmentMaxAdRatio
+      : maxAdDurationRatio;
+
   if (
     effectiveDuration > 0 &&
-    Number.isFinite(maxAdDurationRatio) &&
-    maxAdDurationRatio > 0
+    Number.isFinite(activeMaxRatio) &&
+    activeMaxRatio > 0
   ) {
     let totalAdSec = 0;
     for (const seg of segments) {
-      const s = Math.max(0, Math.min(effectiveDuration, Number(seg.start) || 0));
+      const s = Math.max(
+        0,
+        Math.min(effectiveDuration, Number(seg.start) || 0),
+      );
       const e = Math.max(s, Math.min(effectiveDuration, Number(seg.end) || s));
       totalAdSec += e - s;
     }
     const ratio = totalAdSec / effectiveDuration;
-    if (ratio > maxAdDurationRatio) {
+    if (ratio > activeMaxRatio) {
       return {
         segments: [],
         circuitBroken: true,
-        reason: `广告总时长占比超限 (${(ratio * 100).toFixed(1)}% > ${(maxAdDurationRatio * 100).toFixed(0)}%)`,
+        reason: `广告总时长占比超限 (${(ratio * 100).toFixed(1)}% > ${(activeMaxRatio * 100).toFixed(0)}%)`,
         adDurationRatio: Number(ratio.toFixed(4)),
       };
     }
@@ -297,6 +340,7 @@ export function postprocessSegments(
     minLines = DEFAULT_INFERENCE_OPTIONS.minLines,
     maxSegments = DEFAULT_INFERENCE_OPTIONS.maxSegments,
     maxAdDurationRatio = DEFAULT_INFERENCE_OPTIONS.maxAdDurationRatio,
+    singleSegmentMaxAdRatio = DEFAULT_INFERENCE_OPTIONS.singleSegmentMaxAdRatio,
     videoDuration = undefined,
   } = {},
 ) {
@@ -340,7 +384,11 @@ export function postprocessSegments(
     const startIdx = i;
     let segStart = lines[startIdx].from;
     let segEnd = lines[startIdx].to;
-    while (i + 1 < n && active[i + 1] && lines[i + 1].from - segEnd <= maxGapSec) {
+    while (
+      i + 1 < n &&
+      active[i + 1] &&
+      lines[i + 1].from - segEnd <= maxGapSec
+    ) {
       i += 1;
       if (lines[i].from < segStart) segStart = lines[i].from;
       if (lines[i].to > segEnd) segEnd = lines[i].to;
@@ -413,6 +461,7 @@ export function postprocessSegments(
   const cb = applyCircuitBreaker(rawSegments, videoDuration, {
     maxSegments,
     maxAdDurationRatio,
+    singleSegmentMaxAdRatio,
     fallbackDurationSec,
   });
 
@@ -441,5 +490,7 @@ export function formatMmSs(seconds) {
   const mins = Math.floor(rem / 60);
   const secs = rem % 60;
   const pad = (v) => String(v).padStart(2, "0");
-  return hours > 0 ? `${pad(hours)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+  return hours > 0
+    ? `${pad(hours)}:${pad(mins)}:${pad(secs)}`
+    : `${pad(mins)}:${pad(secs)}`;
 }

@@ -23,7 +23,8 @@
 
 | 路径 | 说明 |
 | :--- | :--- |
-| `manifest.json` | Chrome MV3 扩展清单（`v0.2.1`） |
+| `manifest.json` | Chrome MV3 扩展清单（`v0.2.2`，`default_locale: "en"`） |
+| `_locales/` | 多语言元数据与播放器提示文案（`en`、`zh_CN`、`zh_TW`） |
 | `background.js` | Service Worker：WBI 签名、视频与字幕拉取、LRU 缓存、按 Tab 请求取消及 Offscreen 生命周期管理 |
 | `offscreen.html` / `offscreen.js` | 离屏文档与 ONNX Runtime Web 推理引擎（含窗口让出取消与 10 分钟空闲释放） |
 | `tokenizer.js` / `subtitle_segment.js` | 零依赖 WordPiece 分词器、512/256 滑窗、ad-aware 融合、双阈值后处理与熔断逻辑 |
@@ -44,7 +45,7 @@ npm install
 # 运行全部自动化验证测试
 npm test
 
-# 按白名单构建 dist/unpacked/ 与 Chrome Web Store 发布包 dist/adVance-v0.2.1.zip
+# 按白名单构建 dist/unpacked/ 与 Chrome Web Store 发布包 dist/adVance-v0.2.2.zip
 npm run pack:ext
 ```
 
@@ -57,4 +58,11 @@ npm run pack:ext
 
 ## 开源协议
 
-本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。
+本项目（包括源代码与模型权重）均基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。
+
+---
+
+## 致谢与数据来源
+
+- **基座模型**：语义编码器基于 `BAAI/bge-small-zh-v1.5` 微调与量化。
+- **训练标注参考**：模型离线训练/标注阶段参考了 **BilibiliSponsorBlock（BSB）** 社区众包数据。本仓库**不包含、也不分发**任何 BSB 原始数据，扩展运行时亦不依赖或调用任何云端众包接口。

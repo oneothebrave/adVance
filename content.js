@@ -55,6 +55,22 @@
     return hours > 0 ? `${pad(hours)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
   }
 
+  function getLocalizedMessage(key, substitutions, fallback) {
+    try {
+      if (
+        typeof chrome !== "undefined" &&
+        chrome.i18n &&
+        typeof chrome.i18n.getMessage === "function"
+      ) {
+        const msg = chrome.i18n.getMessage(key, substitutions);
+        if (msg) return msg;
+      }
+    } catch (_) {
+      // Fallback to default text when chrome.i18n is unavailable
+    }
+    return fallback;
+  }
+
   function parseVideoIdentityFromLocation() {
     let url;
     try {
@@ -248,7 +264,13 @@
       marker.className = "advance-marker";
       marker.style.left = `${leftPct.toFixed(3)}%`;
       marker.style.width = `${widthPct.toFixed(3)}%`;
-      marker.title = `疑似恰饭片段 ${formatMmSs(seg.start)} - ${formatMmSs(seg.end)}`;
+      const startText = formatMmSs(seg.start);
+      const endText = formatMmSs(seg.end);
+      marker.title = getLocalizedMessage(
+        "markerTooltip",
+        [startText, endText],
+        `疑似恰饭片段 ${startText} - ${endText}`,
+      );
       layer.appendChild(marker);
     }
 
@@ -378,13 +400,19 @@
       toast.style.position = "fixed";
     }
 
+    const startText = formatMmSs(seg.start);
+    const endText = formatMmSs(targetEnd);
     const label = document.createElement("span");
-    label.textContent = `已自动跳过疑似赞助 (${formatMmSs(seg.start)} - ${formatMmSs(targetEnd)})`;
+    label.textContent = getLocalizedMessage(
+      "toastSkipped",
+      [startText, endText],
+      `已自动跳过疑似赞助 (${startText} - ${endText})`,
+    );
 
     const undoBtn = document.createElement("button");
     undoBtn.type = "button";
     undoBtn.className = "advance-toast-btn";
-    undoBtn.textContent = "撤销跳过";
+    undoBtn.textContent = getLocalizedMessage("toastUndo", undefined, "撤销跳过");
     undoBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       dismissedSegments.add(segIdx);

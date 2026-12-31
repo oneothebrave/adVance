@@ -348,15 +348,31 @@ async function ensureOffscreenDocument() {
   if (await hasOffscreenDocument()) return;
 
   if (!creatingOffscreenPromise) {
-    creatingOffscreenPromise = chrome.offscreen
-      .createDocument({
-        url: "offscreen.html",
-        reasons: ["WORKERS"],
-        justification: "Run local ONNX Runtime WebAssembly inference on Bilibili subtitles",
-      })
-      .finally(() => {
-        creatingOffscreenPromise = null;
-      });
+    const createOpts = {
+      url: "offscreen.html",
+      reasons: ["WORKERS"],
+      justification: "Run local ONNX Runtime WebAssembly inference on Bilibili subtitles",
+    };
+    creatingOffscreenPromise = (async () => {
+      try {
+        await chrome.offscreen.createDocument(createOpts);
+      } catch (_) {
+        // Recover once from stale offscreen document state after sleep/wake or hot reload
+        if (typeof chrome.offscreen?.closeDocument === "function") {
+          try {
+            await chrome.offscreen.closeDocument();
+          } catch (_) {
+            // Ignore close error if no live offscreen document exists
+          }
+        }
+        if (await hasOffscreenDocument()) {
+          return;
+        }
+        await chrome.offscreen.createDocument(createOpts);
+      }
+    })().finally(() => {
+      creatingOffscreenPromise = null;
+    });
   }
   await creatingOffscreenPromise;
 }
@@ -561,6 +577,7 @@ async function analyzeVideo({ bvid, aid, page = 1, options = {}, tabId = null })
       options: {
         ...options,
         videoDuration: options.videoDuration ?? info.duration,
+        videoTitle: options.videoTitle ?? info.title,
       },
     });
 

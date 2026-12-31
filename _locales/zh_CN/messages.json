@@ -1,0 +1,42 @@
+{
+  "extName": {
+    "message": "adVance - B站本地 AI 自动跳过恰饭 (Bilibili)",
+    "description": "扩展名称"
+  },
+  "extDescription": {
+    "message": "基于本地 ONNX AI 语义模型自动识别并跳过 B 站（Bilibili）视频口播恰饭与赞助片段，纯浏览器本地运行、零数据收集。",
+    "description": "扩展简介"
+  },
+  "markerTooltip": {
+    "message": "疑似恰饭片段 $START$ - $END$",
+    "description": "进度条标记悬浮提示",
+    "placeholders": {
+      "start": {
+        "content": "$1",
+        "example": "01:20"
+      },
+      "end": {
+        "content": "$2",
+        "example": "02:05"
+      }
+    }
+  },
+  "toastSkipped": {
+    "message": "已自动跳过疑似赞助 ($START$ - $END$)",
+    "description": "自动跳过后的提示文案",
+    "placeholders": {
+      "start": {
+        "content": "$1",
+        "example": "01:20"
+      },
+      "end": {
+        "content": "$2",
+        "example": "02:05"
+      }
+    }
+  },
+  "toastUndo": {
+    "message": "撤销跳过",
+    "description": "撤销跳过按钮文案"
+  }
+}

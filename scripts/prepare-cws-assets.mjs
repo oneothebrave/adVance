@@ -506,7 +506,43 @@ function htmlMarquee1400x560() {
   </body></html>`;
 }
 
-function htmlScreenshot1_1280x800() {
+function htmlScreenshot1_1280x800(lang = "zh") {
+  const copy =
+    lang === "en"
+      ? {
+          h1: "<em>adVance</em> · AI Sponsor Skip for Bilibili",
+          sub: "Marks sponsor segments on the timeline, auto-skips on entry, with 6s 1-click Undo",
+          pills: ["Timeline Markers", "2x/3x &amp; Multi-P", "Manual Scrub Safe"],
+          extReady: "adVance Ready",
+          vidTitle: "[In-Depth Review] 2026 Flagship Ultrabook Comparison: Performance &amp; Battery",
+          vidMeta: "184 Chinese subtitle lines · 2 sliding windows · 42ms local inference",
+          callout: "✓ 2 sponsor segments detected, auto-skipped #1",
+          skipStrong: "Auto-skipped sponsor 01:28 → 02:15",
+          skipSub: "Back to main video: thermal stress test &amp; display color accuracy benchmarks",
+          subtitleLine: "Alright, back to our lab test—let's check the color accuracy of this panel",
+          toastHint: "6s Undo Toast Overlay",
+          toastMsg: "Auto-skipped sponsor (01:28 - 02:15)",
+          toastBtn: "Undo",
+          markerCallout: "Amber Zone: AI-detected spoken sponsor",
+          barRight: "1080P HD · 1.5x · Danmaku On",
+        }
+      : {
+          h1: "<em>adVance AI</em> · Sponsor Skip for Bilibili",
+          sub: "自动标记进度条黄标区间，播放进入后丝滑跳过，支持 6 秒一键撤销",
+          pills: ["进度条黄标提示", "支持倍速 &amp; 多 P", "手动拖回可看"],
+          extReady: "adVance AI 已就绪",
+          vidTitle: "【硬核评测】2026 旗舰轻薄本深度对比：性能与续航实测",
+          vidMeta: "共 184 行中文字幕 · 2 个滑窗 · 本地推理耗时 42ms",
+          callout: "✓ 检出 2 段口播赞助，已自动跳过第 1 段",
+          skipStrong: "已跳过口播赞助 01:28 → 02:15",
+          skipSub: "回归正片：接下来我们看拷机功耗与屏幕色准实测数据",
+          subtitleLine: "好，我们回到正片实测，看看这块屏幕的色准表现",
+          toastHint: "6 秒可撤销提示浮层",
+          toastMsg: "已自动跳过疑似赞助 (01:28 - 02:15)",
+          toastBtn: "撤销跳过",
+          markerCallout: "黄色区间：AI 检出口播恰饭段",
+          barRight: "1080P 高清 · 1.5x · 弹幕已开启",
+        };
   return `<!doctype html><html><head><meta charset="utf-8"/><style>
   ${BASE_STYLES}
   .canvas {
@@ -546,6 +582,7 @@ function htmlScreenshot1_1280x800() {
   .feature-pills {
     display: flex;
     gap: 10px;
+    flex-shrink: 0;
   }
   .pill {
     padding: 7px 13px;
@@ -555,6 +592,7 @@ function htmlScreenshot1_1280x800() {
     font-size: 13px;
     font-weight: 600;
     color: #dbe4fb;
+    white-space: nowrap;
   }
   .browser-frame {
     width: 100%;
@@ -785,14 +823,12 @@ function htmlScreenshot1_1280x800() {
         <div class="title-block">
           ${VECTOR_ICON_SVG(54)}
           <div>
-            <div class="h1"><em>adVance AI</em> · Sponsor Skip for Bilibili</div>
-            <div class="sub">自动标记进度条黄标区间，播放进入后丝滑跳过，支持 6 秒一键撤销</div>
+            <div class="h1">${copy.h1}</div>
+            <div class="sub">${copy.sub}</div>
           </div>
         </div>
         <div class="feature-pills">
-          <div class="pill">进度条黄标提示</div>
-          <div class="pill">支持倍速 &amp; 多 P</div>
-          <div class="pill">手动拖回可看</div>
+          ${copy.pills.map((p) => `<div class="pill">${p}</div>`).join("")}
         </div>
       </div>
 
@@ -800,39 +836,39 @@ function htmlScreenshot1_1280x800() {
         <div class="browser-bar">
           <div class="dots"><span class="dot-r"></span><span class="dot-y"></span><span class="dot-g"></span></div>
           <div class="url-bar">https://www.bilibili.com/video/BV1xx411c7mD?p=1</div>
-          <div class="ext-icon">${VECTOR_ICON_SVG(20)} adVance AI 已就绪</div>
+          <div class="ext-icon">${VECTOR_ICON_SVG(20)} ${copy.extReady}</div>
         </div>
         <div class="player-area">
           <div class="video-top-tag">
             <div class="vid-title-box">
-              <div class="vid-title">【硬核评测】2026 旗舰轻薄本深度对比：性能与续航实测</div>
-              <div class="vid-meta">共 184 行中文字幕 · 2 个滑窗 · 本地推理耗时 42ms</div>
+              <div class="vid-title">${copy.vidTitle}</div>
+              <div class="vid-meta">${copy.vidMeta}</div>
             </div>
-            <div class="callout-card">✓ 检出 2 段口播赞助，已自动跳过第 1 段</div>
+            <div class="callout-card">${copy.callout}</div>
           </div>
 
           <div class="scene-center">
             <div class="skip-badge-big">
               ${VECTOR_ICON_SVG(44)}
               <div>
-                <strong>已跳过口播赞助 01:28 → 02:15</strong>
-                <span>回归正片：接下来我们看拷机功耗与屏幕色准实测数据</span>
+                <strong>${copy.skipStrong}</strong>
+                <span>${copy.skipSub}</span>
               </div>
             </div>
-            <div class="subtitle-line">好，我们回到正片实测，看看这块屏幕的色准表现</div>
+            <div class="subtitle-line">${copy.subtitleLine}</div>
           </div>
 
           <div class="toast-wrap">
-            <div class="toast-hint">6 秒可撤销提示浮层</div>
+            <div class="toast-hint">${copy.toastHint}</div>
             <div class="advance-toast">
-              <span>已自动跳过疑似赞助 (01:28 - 02:15)</span>
-              <span class="advance-toast-btn">撤销跳过</span>
+              <span>${copy.toastMsg}</span>
+              <span class="advance-toast-btn">${copy.toastBtn}</span>
             </div>
           </div>
 
           <div class="bpx-controls">
             <div class="progress-wrap">
-              <div class="marker-callout">黄色区间：AI 检出口播恰饭段</div>
+              <div class="marker-callout">${copy.markerCallout}</div>
               <div class="progress-played"></div>
               <div class="advance-marker"></div>
               <div class="advance-marker-2"></div>
@@ -840,7 +876,7 @@ function htmlScreenshot1_1280x800() {
             </div>
             <div class="bar-bottom">
               <span>⏸  02:16 / 06:00</span>
-              <span>1080P 高清 · 1.5x · 弹幕已开启</span>
+              <span>${copy.barRight}</span>
             </div>
           </div>
         </div>
@@ -849,7 +885,83 @@ function htmlScreenshot1_1280x800() {
   </body></html>`;
 }
 
-function htmlScreenshot2_1280x800() {
+function htmlScreenshot2_1280x800(lang = "zh") {
+  const copy =
+    lang === "en"
+      ? {
+          h1: "<em>100% On-Device AI</em> · Zero-Cloud Privacy",
+          sub: "All subtitle analysis runs locally in Chrome Offscreen WASM — zero tracking, zero uploads",
+          tagZero: "✓ MV3 Minimal Permission (offscreen only)",
+          cards: [
+            {
+              title: "Fetch Active Video Subtitles",
+              desc: "Reads Chinese subtitle tracks only for the active Bilibili video (/video, multi-P, /list, /festival).",
+              code: 'hdslb.com CDN: credentials = "omit"',
+            },
+            {
+              title: "Local ONNX INT8 Inference",
+              desc: "Bundled bge-small-zh INT8 model &amp; WordPiece tokenizer with 512/256 ad-aware fusion in milliseconds.",
+              code: "Offscreen WASM SIMD · numThreads = 1",
+            },
+            {
+              title: "Dual-Threshold &amp; Fuse Guard",
+              desc: "0.85 trigger + 0.50 expand; circuit breaker aborts skipping if &gt;3 segments or &gt;35% video duration.",
+              code: "trigger=0.85 · expand=0.50 · fuse=35%",
+            },
+          ],
+          leftTitle: "Per-Line Semantic Scoring Example (Dual-Threshold)",
+          rows: [
+            ["01:22-01:28", "Let's open the chassis and inspect the thermal module", "0.04", false, "Content"],
+            ["01:28-01:36", "Before continuing, thanks to today's video sponsor", "0.96", true, "Trigger"],
+            ["01:36-02:04", "Verified trade-in with free courier pickup and coupon", "0.98", true, "Sponsor"],
+            ["02:04-02:15", "Tap the pinned comment link to claim the promo deal", "0.89", true, "Expanded"],
+            ["02:15-02:21", "Now let's check core temps after 15 mins of stress test", "0.06", false, "Resumed"],
+          ],
+          rightTitle: "Playback State Machine Safeguards",
+          guards: [
+            ["Manual Scrub Respected", "Won't force-skip when you seek back into a sponsor segment"],
+            ["Speed &amp; Tab Compatible", "Accurate under 2x/3x speed and background tab throttling"],
+            ["Tail Safe Buffer", "Clamps near-end skips cleanly to prevent accidental next-video loops"],
+            ["Zero Cross-Video Bleed", "SPA route switch cancels stale inference and waits for new stream"],
+          ],
+        }
+      : {
+          h1: "<em>100% 本地推理</em> · 不依赖云端数据库的隐私架构",
+          sub: "所有字幕分析在本地 Chrome Offscreen WASM 中完成，无埋点、无账号绑定、零数据外泄",
+          tagZero: "✓ Manifest V3 最小权限（仅 offscreen）",
+          cards: [
+            {
+              title: "安全获取当前视频字幕",
+              desc: "仅针对当前正在播放的 B 站视频（支持标准视频、多 P、稍后再看、活动页）读取中文字幕轨道。",
+              code: 'hdslb.com CDN: credentials = "omit"',
+            },
+            {
+              title: "本地 ONNX INT8 语义推理",
+              desc: "内置 bge-small-zh 量化模型与 WordPiece 分词器，512/256 滑窗 ad-aware 融合，毫秒级本地完成。",
+              code: "Offscreen WASM SIMD · numThreads = 1",
+            },
+            {
+              title: "双阈值合并与防误杀熔断",
+              desc: "0.85 触发 + 0.45 邻域扩展；若检出超过 3 段或总时长占比 &gt; 35%，自动熔断放弃跳过。",
+              code: "trigger=0.85 · expand=0.45 · fuse=35%",
+            },
+          ],
+          leftTitle: "本地逐句语义打分示例（双阈值扩段）",
+          rows: [
+            ["01:22-01:28", "下面我们把电脑拆开看看内部散热模组", "0.04", false, "正片保留"],
+            ["01:28-01:36", "在继续测试之前先感谢本期视频的赞助商", "0.96", true, "触发跳过"],
+            ["01:36-02:04", "官方验机顺丰上门取件下单还能领大额券", "0.98", true, "跳过区间"],
+            ["02:04-02:15", "点击评论区置顶链接即可直达活动会场", "0.89", true, "扩展合并"],
+            ["02:15-02:21", "好，接着看烤机 15 分钟后的核心温度", "0.06", false, "正片恢复"],
+          ],
+          rightTitle: "播放器状态机安全护栏",
+          guards: [
+            ["手动回看尊重", "用户主动拖进度条进入广告段内时不再强跳"],
+            ["倍速/后台兼容", "2x/3x 倍速及后台页节流下依然精准跳过"],
+            ["片尾防死循环", "贴近片尾的广告自动钳制，不触发错误连播"],
+            ["切集零串台", "SPA 秒切分 P 立即取消过期推理并等待新流就绪"],
+          ],
+        };
   return `<!doctype html><html><head><meta charset="utf-8"/><style>
   ${BASE_STYLES}
   .canvas {
@@ -893,6 +1005,8 @@ function htmlScreenshot2_1280x800() {
     color: #95f2a2;
     font-size: 14px;
     font-weight: 700;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .pipeline {
     display: grid;
@@ -1010,52 +1124,47 @@ function htmlScreenshot2_1280x800() {
         <div class="title-wrap">
           ${VECTOR_ICON_SVG(56)}
           <div>
-            <div class="h1"><em>100% 本地推理</em> · 不依赖云端数据库的隐私架构</div>
-            <div class="sub">所有字幕分析在本地 Chrome Offscreen WASM 中完成，无埋点、无账号绑定、零数据外泄</div>
+            <div class="h1">${copy.h1}</div>
+            <div class="sub">${copy.sub}</div>
           </div>
         </div>
-        <div class="tag-zero">✓ Manifest V3 最小权限（仅 offscreen）</div>
+        <div class="tag-zero">${copy.tagZero}</div>
       </div>
 
       <div class="pipeline">
-        <div class="card">
-          <div class="card-step">1</div>
-          <div class="card-title">安全获取当前视频字幕</div>
-          <div class="card-desc">仅针对当前正在播放的 B 站视频（支持标准视频、多 P、稍后再看、活动页）读取中文字幕轨道。</div>
-          <div class="card-code">hdslb.com CDN: credentials = "omit"</div>
-        </div>
-        <div class="card">
-          <div class="card-step">2</div>
-          <div class="card-title">本地 ONNX INT8 语义推理</div>
-          <div class="card-desc">内置 bge-small-zh 量化模型与 WordPiece 分词器，512/256 滑窗 ad-aware 融合，毫秒级本地完成。</div>
-          <div class="card-code">Offscreen WASM SIMD · numThreads = 1</div>
-        </div>
-        <div class="card">
-          <div class="card-step">3</div>
-          <div class="card-title">双阈值合并与防误杀熔断</div>
-          <div class="card-desc">0.85 触发 + 0.45 邻域扩展；若检出超过 3 段或总时长占比 &gt; 35%，自动熔断放弃跳过。</div>
-          <div class="card-code">trigger=0.85 · expand=0.45 · fuse=35%</div>
-        </div>
+        ${copy.cards
+          .map(
+            (c, i) => `<div class="card">
+          <div class="card-step">${i + 1}</div>
+          <div class="card-title">${c.title}</div>
+          <div class="card-desc">${c.desc}</div>
+          <div class="card-code">${c.code}</div>
+        </div>`,
+          )
+          .join("")}
       </div>
 
       <div class="bottom-grid">
         <div class="panel">
-          <div class="panel-title">本地逐句语义打分示例（双阈值扩段）</div>
+          <div class="panel-title">${copy.leftTitle}</div>
           <div class="prob-rows">
-            <div class="prob-row"><span class="ts">01:22-01:28</span><span class="line-txt">下面我们把电脑拆开看看内部散热模组</span><span class="prob-val prob-low">0.04</span><span class="badge-pass">正片保留</span></div>
-            <div class="prob-row"><span class="ts">01:28-01:36</span><span class="line-txt">在继续测试之前先感谢本期视频的赞助商</span><span class="prob-val prob-high">0.96</span><span class="badge-hit">触发跳过</span></div>
-            <div class="prob-row"><span class="ts">01:36-02:04</span><span class="line-txt">官方验机顺丰上门取件下单还能领大额券</span><span class="prob-val prob-high">0.98</span><span class="badge-hit">跳过区间</span></div>
-            <div class="prob-row"><span class="ts">02:04-02:15</span><span class="line-txt">点击评论区置顶链接即可直达活动会场</span><span class="prob-val prob-high">0.89</span><span class="badge-hit">扩展合并</span></div>
-            <div class="prob-row"><span class="ts">02:15-02:21</span><span class="line-txt">好，接着看烤机 15 分钟后的核心温度</span><span class="prob-val prob-low">0.06</span><span class="badge-pass">正片恢复</span></div>
+            ${copy.rows
+              .map(
+                ([ts, txt, val, hit, badge]) =>
+                  `<div class="prob-row"><span class="ts">${ts}</span><span class="line-txt">${txt}</span><span class="prob-val ${hit ? "prob-high" : "prob-low"}">${val}</span><span class="${hit ? "badge-hit" : "badge-pass"}">${badge}</span></div>`,
+              )
+              .join("")}
           </div>
         </div>
         <div class="panel">
-          <div class="panel-title">播放器状态机安全护栏</div>
+          <div class="panel-title">${copy.rightTitle}</div>
           <div class="guard-list">
-            <div class="guard-item"><span class="ok">✓</span><span><strong>手动回看尊重</strong>：用户主动拖进度条进入广告段内时不再强跳</span></div>
-            <div class="guard-item"><span class="ok">✓</span><span><strong>倍速/后台兼容</strong>：2x/3x 倍速及后台页节流下依然精准跳过</span></div>
-            <div class="guard-item"><span class="ok">✓</span><span><strong>片尾防死循环</strong>：贴近片尾的广告自动钳制，不触发错误连播</span></div>
-            <div class="guard-item"><span class="ok">✓</span><span><strong>切集零串台</strong>：SPA 秒切分 P 立即取消过期推理并等待新流就绪</span></div>
+            ${copy.guards
+              .map(
+                ([title, desc]) =>
+                  `<div class="guard-item"><span class="ok">✓</span><span><strong>${title}</strong>${lang === "en" ? ": " : "："}${desc}</span></div>`,
+              )
+              .join("")}
           </div>
         </div>
       </div>
@@ -1068,13 +1177,25 @@ const ASSETS = [
     name: "screenshot_1_skip_player_1280x800.png",
     width: 1280,
     height: 800,
-    html: htmlScreenshot1_1280x800(),
+    html: htmlScreenshot1_1280x800("zh"),
   },
   {
     name: "screenshot_2_local_privacy_1280x800.png",
     width: 1280,
     height: 800,
-    html: htmlScreenshot2_1280x800(),
+    html: htmlScreenshot2_1280x800("zh"),
+  },
+  {
+    name: "screenshot_1_en_skip_player_1280x800.png",
+    width: 1280,
+    height: 800,
+    html: htmlScreenshot1_1280x800("en"),
+  },
+  {
+    name: "screenshot_2_en_local_privacy_1280x800.png",
+    width: 1280,
+    height: 800,
+    html: htmlScreenshot2_1280x800("en"),
   },
   {
     name: "small_promo_440x280.png",
